@@ -19,9 +19,9 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      - run: dotnet restore ClaudeUsageMeter.sln
+      - run: dotnet restore Tokenrail.sln
 
-      - run: dotnet build ClaudeUsageMeter.sln -c Release --no-restore
+      - run: dotnet build Tokenrail.sln -c Release --no-restore
 
-      # LiveTests only run when USAGE_METER_LIVE=1, so CI never needs Claude Code.
-      - run: dotnet test ClaudeUsageMeter.sln -c Release --no-build --verbosity normal
+      # LiveTests only run when TOKENRAIL_LIVE=1, so CI never needs Claude Code.
+      - run: dotnet test Tokenrail.sln -c Release --no-build --verbosity normal

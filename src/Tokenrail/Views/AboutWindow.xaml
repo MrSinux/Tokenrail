@@ -1,0 +1,34 @@
+<Window x:Class="Tokenrail.Views.AboutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="About Tokenrail"
+        Width="420" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Brush.WindowFallback}"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        FontFamily="{StaticResource Font.Text}" Icon="/Assets/app.ico">
+    <StackPanel Margin="24,20,24,20">
+        <StackPanel Orientation="Horizontal">
+            <Image Source="/Assets/gauge-160.png" Width="48" Height="48" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="Tokenrail" Style="{StaticResource Text.Title}" FontSize="18"/>
+                <TextBlock x:Name="VersionText" Text="Version" Style="{StaticResource Text.Caption}" Margin="0,2,0,0"/>
+            </StackPanel>
+        </StackPanel>
+
+        <TextBlock Style="{StaticResource Text.Body}" TextWrapping="Wrap" Margin="0,18,0,0"
+                   Text="Your AI usage at a glance: your Claude and ChatGPT plan limits, and what you spend on the Anthropic and OpenAI APIs. An independent, open-source tool."/>
+        <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,10,0,0"
+                   Text="Plan limits come only from the official Claude Code and Codex command-line tools, which costs no usage. API spend is read from api.anthropic.com and api.openai.com with the Admin keys you add, and only read. Keys stay in Windows Credential Manager. It never reads your sign-in tokens and sends no telemetry."/>
+        <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,10,0,0"
+                   Text="Not affiliated with or endorsed by Anthropic, OpenAI or Google. Provider logos are from Lobe Icons (MIT); the marks belong to their owners."/>
+        <TextBlock Style="{StaticResource Text.Faint}" TextWrapping="Wrap" Margin="0,10,0,0"
+                   Text="Copyright 2026 Lohan Ramachandran. Released under the MIT licence."/>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+            <Button Content="Check for a new version" Style="{StaticResource SubtleButton}" Click="Releases_Click"
+                    ToolTip="Opens the releases page in your browser. Nothing is downloaded automatically."/>
+            <Button Content="Close" Style="{StaticResource AccentButton}" Margin="8,0,0,0" MinWidth="80" Click="Close_Click" IsDefault="True" IsCancel="True"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

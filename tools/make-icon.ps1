@@ -1,5 +1,5 @@
 # Renders the app icon (Assets/app.ico, gauge-64.png, gauge-160.png) or a preview of the three candidate icons.
-# Usage: powershell -STA -File tools/make-icon.ps1 -OutDir src/ClaudeUsageMeter/Assets -Only 1
+# Usage: powershell -STA -File tools/make-icon.ps1 -OutDir src/Tokenrail/Assets -Only 1
 #        powershell -STA -File tools/make-icon.ps1 -OutDir <folder>   (writes icon-options.png)
 param([string]$OutDir, [string]$Only = "")
 Add-Type -AssemblyName PresentationCore, PresentationFramework, WindowsBase
@@ -108,7 +108,7 @@ function Text($s, [double]$x, [double]$y, [double]$size, $brush, $tf, [switch]$C
     if ($Center) { $x -= $ft.Width / 2 }
     $dc.DrawText($ft, (New-Object System.Windows.Point($x, $y)))
 }
-Text 'Pick an icon for Claude Usage Meter' 40 26 26 (B '#FFF4F6FB') $faceB
+Text 'Pick an icon for Tokenrail' 40 26 26 (B '#FFF4F6FB') $faceB
 Text 'Large, then at real tray size (16, 20, 24 and 32 px) on a dark and a light taskbar.' 40 64 15 (B '#B3F4F6FB') $face
 $names = 'Option 1: Ring', 'Option 2: Level bars', 'Option 3: Dial clock'
 for ($n = 1; $n -le 3; $n++) {
