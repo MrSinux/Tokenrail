@@ -23,7 +23,10 @@ public sealed record DisplayState(
     public static readonly DisplayState Initial = new([], UsageStatus.Ok, null, false, null, null, null);
 }
 
-/// <summary>Polls the CLI on a timer, one run at a time, and publishes a DisplayState.</summary>
+/// <summary>
+/// Polls a plan reader (Claude Code's /usage, or Codex's rate limits) on a timer, one run at a time,
+/// and publishes a DisplayState.
+/// </summary>
 public sealed partial class UsageService
 {
     /// <summary>Transient failures keep the last good numbers (marked stale) for this long, then show "--".</summary>
@@ -31,7 +34,7 @@ public sealed partial class UsageService
     /// <summary>Opening the popup refreshes at most this often.</summary>
     public static readonly TimeSpan OpenRefreshGap = TimeSpan.FromSeconds(30);
 
-    private readonly UsageReader _reader = new();
+    private readonly IPlanReader _reader;
     private readonly DispatcherTimer _timer = new(DispatcherPriority.Background);
     private UsageSnapshot? _lastGood;
     private UsageSnapshot? _latest;
@@ -40,20 +43,37 @@ public sealed partial class UsageService
 
     public DisplayState State { get; private set; } = DisplayState.Initial;
     public bool IsRefreshing => _running is not null;
-    public string? CliPath => _reader.LastCliPath;
+    public string? CliPath => _reader switch
+    {
+        UsageReader u => u.LastCliPath,
+        Core.Codex.CodexPlanReader c => c.LastCliPath,
+        _ => null,
+    };
+    /// <summary>The plan name from the last good read ("ChatGPT Plus"), if the source names it.</summary>
+    public string? PlanName => (_latest?.IsOk == true ? _latest : _lastGood)?.PlanName;
+    /// <summary>Never refresh more often than this, whatever the setting (Codex starts a whole CLI process).</summary>
+    public int MinimumMinutes { get; init; } = AppSettings.MinRefreshMinutes;
 
     public event Action? StateChanged;
     public event Action? RefreshingChanged;
 
-    public UsageService()
+    public UsageService() : this(new UsageReader()) { }
+
+    public UsageService(IPlanReader reader)
     {
+        _reader = reader;
         _timer.Tick += async (_, _) => await RefreshAsync();
     }
 
     public void Configure(string? cliPath, int refreshMinutes)
     {
-        _reader.ConfiguredCliPath = cliPath;
-        var interval = _demoInterval ?? TimeSpan.FromMinutes(Math.Clamp(refreshMinutes, AppSettings.MinRefreshMinutes, AppSettings.MaxRefreshMinutes));
+        switch (_reader)
+        {
+            case UsageReader u: u.ConfiguredCliPath = cliPath; break;
+            case Core.Codex.CodexPlanReader c: c.ConfiguredCliPath = cliPath; break;
+        }
+        var minutes = Math.Max(MinimumMinutes, Math.Clamp(refreshMinutes, AppSettings.MinRefreshMinutes, AppSettings.MaxRefreshMinutes));
+        var interval = _demoInterval ?? TimeSpan.FromMinutes(minutes);
         if (_timer.Interval != interval)
         {
             _timer.Interval = interval;
@@ -72,9 +92,20 @@ public sealed partial class UsageService
     /// <summary>For screenshots: made-up numbers, the CLI is never run.</summary>
     public void UseDemoData(bool cycle = false)
     {
+        if (_reader is Core.Codex.CodexPlanReader codex)
+        {
+            var now = DateTimeOffset.UtcNow;
+            static string Window(int used, int minutes, DateTimeOffset at) =>
+                "{\"usedPercent\":" + used + ",\"windowDurationMins\":" + minutes + ",\"resetsAt\":" + at.ToUnixTimeSeconds() + "}";
+            string Limits(int five, int week) =>
+                "{\"rateLimits\":{\"primary\":" + Window(five, 300, now.AddHours(3.2)) + ",\"secondary\":" + Window(week, 10080, now.AddDays(4.4)) + ",\"planType\":\"plus\"}}";
+            codex.DemoResults = [new(Limits(41, 18), null, null, false, "")];
+            return;
+        }
+        if (_reader is not UsageReader reader) return;
         static string Read(int s, int w, int f) =>
             $"Current session: {s}% used · resets in 2h 14m\nCurrent week (all models): {w}% used · resets in 3d 5h\nCurrent week (Fable): {f}% used · resets in 3d 5h\n";
-        _reader.DemoOutputs = cycle
+        reader.DemoOutputs = cycle
             ? [Read(34, 67, 12), Read(46, 74, 14),
                // The panel without its limit lines: shows the dimmed fallback.
                "You are currently using your subscription to power your Claude Code usage\n\nWhat's contributing to your usage?\n",

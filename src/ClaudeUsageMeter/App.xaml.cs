@@ -1,8 +1,12 @@
+using System.Net.Http;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using ClaudeUsageMeter.Core;
+using ClaudeUsageMeter.Core.Codex;
+using ClaudeUsageMeter.Core.Secrets;
+using ClaudeUsageMeter.Core.Spend;
 using ClaudeUsageMeter.Native;
 using ClaudeUsageMeter.Rendering;
 using ClaudeUsageMeter.Services;
@@ -109,23 +113,33 @@ public partial class App : Application
         IsDemo = e.Args.Contains("--demo", StringComparer.OrdinalIgnoreCase) || e.Args.Contains("--demo-cycle", StringComparer.OrdinalIgnoreCase);
         if (IsDemo) Usage.UseDemoData(cycle: e.Args.Contains("--demo-cycle", StringComparer.OrdinalIgnoreCase));
         ViewModel.SetStripHidden(Settings.StripHiddenBlocks);
+        SetUpProviders();
         ApplyDisplayMode();
         Usage.Start();
+        _codexUsage?.Start();
 
         _tick.Tick += (_, _) =>
         {
             Usage.Recompute();   // staleness ages out
+            _codexUsage?.Recompute();
+            foreach (var s in SpendServices) s.Recompute();   // "Updated 3 min ago"
         };
         _tick.Start();
 
         // After sleep the numbers are old: refresh shortly after resume (network needs a moment).
-        Microsoft.Win32.SystemEvents.PowerModeChanged += (_, pe) =>
+        Microsoft.Win32.SystemEvents.PowerModeChanged += (sender, pe) =>
         {
             if (pe.Mode != Microsoft.Win32.PowerModes.Resume) return;
             Dispatcher.BeginInvoke(() =>
             {
                 var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
-                t.Tick += (_, _) => { t.Stop(); _ = Usage.RefreshAsync(); };
+                t.Tick += (_, _) =>
+                {
+                    t.Stop();
+                    _ = Usage.RefreshAsync();
+                    _ = _codexUsage?.RefreshAsync();
+                    foreach (var s in SpendServices.Where(s => _spendShown.Contains(s.Source.Id))) _ = s.RefreshAsync();
+                };
                 t.Start();
             });
         };
@@ -139,6 +153,77 @@ public partial class App : Application
         }
         if (e.Args.Contains("--settings", StringComparer.OrdinalIgnoreCase)) Dispatcher.BeginInvoke(OpenSettings, DispatcherPriority.ApplicationIdle);
         if (e.Args.Contains("--about", StringComparer.OrdinalIgnoreCase)) Dispatcher.BeginInvoke(OpenAbout, DispatcherPriority.ApplicationIdle);
+    }
+
+    // ---------------- Other providers (ChatGPT plan, API spend) ----------------
+
+    private UsageService? _codexUsage;
+    private MeterViewModel? _codexMeter;
+    private HttpClient? _http;
+    private readonly ISecretStore _secrets = new WindowsCredentialStore();
+    private SpendService? _anthropicSpend, _openaiSpend;
+    private readonly HashSet<string> _spendShown = [];
+
+    private IEnumerable<SpendService> SpendServices =>
+        new[] { _anthropicSpend, _openaiSpend }.OfType<SpendService>();
+
+    /// <summary>
+    /// The ChatGPT plan ring appears when Codex is installed. The API rings make no calls and stay
+    /// hidden until a key is stored in Credential Manager (Settings, or Tokenrail:&lt;name&gt; by hand).
+    /// </summary>
+    private void SetUpProviders()
+    {
+        var p = Settings.Providers;
+        if (p.CodexPlanEnabled && (IsDemo || CodexLocator.Locate(p.CodexCliPath) is not null))
+        {
+            // Codex starts a whole CLI process per read, so never more often than every 5 minutes.
+            _codexUsage = new UsageService(new CodexPlanReader()) { MinimumMinutes = 5 };
+            _codexUsage.Configure(p.CodexCliPath, Settings.RefreshMinutes);
+            if (IsDemo) _codexUsage.UseDemoData();
+            _codexMeter = new MeterViewModel(_codexUsage, "Codex", canSignIn: false);
+        }
+
+        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("Tokenrail/2.0.0");
+        _anthropicSpend = new SpendService(new AnthropicSpendSource(_http, () => _secrets.Read(SecretNames.AnthropicAdminKey)), p.SpendPeriod);
+        _openaiSpend = new SpendService(new OpenAISpendSource(_http, () => _secrets.Read(SecretNames.OpenAIAdminKey)), p.SpendPeriod);
+        if (IsDemo)
+        {
+            var now = DateTimeOffset.Now;
+            _anthropicSpend.DemoReading = new SpendReading(2.44m, 1_420_000, now, now.AddMinutes(-38));
+            _openaiSpend.DemoReading = new SpendReading(0.84m, 386_000, now, null);
+        }
+    }
+
+    private static readonly Dictionary<string, decimal> DemoBudgets = new() { ["anthropic-api"] = 3.33m, ["openai-api"] = 4.00m };
+
+    private decimal? BudgetFor(string id) =>
+        Settings.Providers.BudgetFor(id) ?? (IsDemo && DemoBudgets.TryGetValue(id, out var b) ? b : null);
+
+    private static string SecretFor(string id) => id == "anthropic-api" ? SecretNames.AnthropicAdminKey : SecretNames.OpenAIAdminKey;
+
+    /// <summary>Shows a spend ring (and starts its polling) only while its key is stored.</summary>
+    private void UpdateSpendRings()
+    {
+        if (_rail is null) return;
+        foreach (var s in SpendServices)
+        {
+            var id = s.Source.Id;
+            var show = IsDemo || _secrets.Read(SecretFor(id)) is not null;
+            _rail?.SetSpend(s, show, () => BudgetFor(id), () => Settings.Providers.MyrPerUsd);
+            if (show && _spendShown.Add(id)) s.Start();
+            else if (!show && _spendShown.Remove(id)) s.Stop();
+        }
+    }
+
+    private RailViewModel BuildRail()
+    {
+        var rail = new RailViewModel(ViewModel);
+        rail.SetCodex(_codexMeter);
+        _rail = rail;
+        UpdateSpendRings();
+        if (IsDemo) rail.AddDemoExtras();
+        return rail;
     }
 
     private DateTimeOffset? _lastAlertCheck;
@@ -185,7 +270,7 @@ public partial class App : Application
         var mode = Settings.DisplayMode;
         if (mode == DisplayMode.Sidebar)
         {
-            _rail ??= new RailViewModel(ViewModel, IsDemo);
+            _rail ??= BuildRail();
             if (_sidebar is null)
             {
                 _sidebar = new SidebarWindow(_rail, Settings);
@@ -310,6 +395,8 @@ public partial class App : Application
             // The sidebar's cards replace the popup: the tray icon opens the first card and pins it.
             _sidebar.TogglePinnedFirst();
             _ = Usage.RefreshIfOlderThan(UsageService.OpenRefreshGap);
+            _ = _codexUsage?.RefreshIfOlderThan(TimeSpan.FromMinutes(2));
+            foreach (var s in SpendServices.Where(s => _spendShown.Contains(s.Source.Id))) _ = s.RefreshIfOlderThan(SpendService.OpenRefreshGap);
             return;
         }
         var popup = EnsurePopup();
@@ -494,8 +581,11 @@ public partial class App : Application
         Settings.Normalize();
         SettingsStore.Save(Settings);
         Usage.Configure(Settings.CliPath, Settings.RefreshMinutes);
+        _codexUsage?.Configure(Settings.Providers.CodexCliPath, Settings.RefreshMinutes);
+        foreach (var s in SpendServices) s.SetPeriod(Settings.Providers.SpendPeriod);
         ViewModel.SetStripHidden(Settings.StripHiddenBlocks);
         ApplyDisplayMode();
+        UpdateSpendRings();
         _sidebar?.ApplySettings();
     }
 
@@ -566,6 +656,8 @@ public partial class App : Application
     internal void Quit()
     {
         Usage.Stop();
+        _codexUsage?.Stop();
+        foreach (var s in SpendServices) s.Stop();
         _tray?.Dispose();
         _tray = null;
         Shutdown();

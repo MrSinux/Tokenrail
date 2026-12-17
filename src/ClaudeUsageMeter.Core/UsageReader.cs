@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace ClaudeUsageMeter.Core;
 
 /// <summary>Locates the CLI, runs /usage and turns the result into an honest snapshot.</summary>
-public sealed partial class UsageReader
+public sealed partial class UsageReader : IPlanReader
 {
     public string? ConfiguredCliPath { get; set; }
     public TimeSpan Timeout { get; set; } = ClaudeCli.DefaultTimeout;

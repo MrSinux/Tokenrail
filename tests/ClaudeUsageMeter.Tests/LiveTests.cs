@@ -26,4 +26,22 @@ public class LiveTests(ITestOutputHelper output)
         Assert.NotEmpty(snap.Blocks);
         Assert.All(snap.Blocks, b => Assert.NotNull(b.ResetsAt));
     }
+
+    /// <summary>The real Codex CLI's app-server (account/rateLimits/read): no model turn, no auth files read by us.</summary>
+    [Fact]
+    public async Task Real_codex_returns_plan_limits()
+    {
+        if (Environment.GetEnvironmentVariable("USAGE_METER_LIVE") != "1") return;
+
+        var reader = new ClaudeUsageMeter.Core.Codex.CodexPlanReader();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var snap = await reader.ReadAsync();
+        output.WriteLine($"codex: {reader.LastCliPath} ({sw.ElapsedMilliseconds} ms)");
+        output.WriteLine($"status: {snap.Status} plan: {snap.PlanName} reason: {snap.Reason}");
+        foreach (var b in snap.Blocks)
+            output.WriteLine($"{b.Label}: {b.Percent}% [{b.Level}] {Countdown.Describe(b, DateTimeOffset.Now)}");
+
+        Assert.Equal(UsageStatus.Ok, snap.Status);
+        Assert.NotEmpty(snap.Blocks);
+    }
 }

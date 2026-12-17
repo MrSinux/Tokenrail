@@ -502,15 +502,20 @@ public partial class SidebarWindow : Window
         SetPinned(_pinned == item ? null : item);
     }
 
-    private void Refresh_Click(object sender, RoutedEventArgs e) => _ = App.Current.Usage.RefreshAsync();
+    private void Refresh_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is RailItem { Refresh: { } refresh }) _ = refresh();
+    }
 
+    /// <summary>The problem button acts on the card's own source (Claude Code or Codex), not always Claude's.</summary>
     private void ProblemAction_Click(object sender, RoutedEventArgs e)
     {
-        switch (_vm.Meter.ProblemAction)
+        if ((sender as FrameworkElement)?.DataContext is not RailItem { Meter: { } meter }) return;
+        switch (meter.ProblemAction)
         {
             case ProblemAction.SignIn: App.Current.StartSignIn(); break;
             case ProblemAction.OpenSettings: App.Current.OpenSettings(); break;
-            default: _ = App.Current.Usage.RefreshAsync(); break;
+            default: _ = meter.Service.RefreshAsync(); break;
         }
     }
 

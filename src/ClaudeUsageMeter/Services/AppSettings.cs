@@ -19,6 +19,34 @@ public sealed class SidebarPlacement
     public bool Tuck { get; set; } = true;
 }
 
+/// <summary>
+/// Which sources show on the sidebar and how spend is measured. Keys are never stored here:
+/// they live in Windows Credential Manager (see Core.Secrets).
+/// </summary>
+public sealed class ProviderSettings
+{
+    /// <summary>Show the ChatGPT plan ring (Codex 5-hour and weekly limits) when Codex is installed.</summary>
+    public bool CodexPlanEnabled { get; set; } = true;
+    /// <summary>Empty means auto-detect (PATH, npm, or the ChatGPT editor extension's copy).</summary>
+    public string? CodexCliPath { get; set; }
+    /// <summary>The period API spend is measured over; budgets are per this period.</summary>
+    public Core.Spend.SpendPeriod SpendPeriod { get; set; } = Core.Spend.SpendPeriod.Month;
+    /// <summary>Budget in USD per API source id ("anthropic-api", "openai-api"). Missing or 0 means no budget.</summary>
+    public Dictionary<string, decimal> Budgets { get; set; } = [];
+    /// <summary>Optional fixed rate to also show ringgit (RM per US dollar). Null shows dollars only.</summary>
+    public decimal? MyrPerUsd { get; set; }
+
+    public decimal? BudgetFor(string id) => Budgets.TryGetValue(id, out var b) && b > 0 ? b : null;
+
+    public void Normalize()
+    {
+        Budgets = (Budgets ?? []).Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+        if (MyrPerUsd is <= 0) MyrPerUsd = null;
+        if (string.IsNullOrWhiteSpace(CodexCliPath)) CodexCliPath = null;
+        if (!Enum.IsDefined(SpendPeriod)) SpendPeriod = Core.Spend.SpendPeriod.Month;
+    }
+}
+
 public sealed class StripPlacement
 {
     /// <summary>Monitor device name, e.g. \\.\DISPLAY1.</summary>
@@ -45,6 +73,7 @@ public sealed class AppSettings
     /// <summary>Empty means auto-detect.</summary>
     public string? CliPath { get; set; }
     public StripPlacement Strip { get; set; } = new();
+    public ProviderSettings Providers { get; set; } = new();
     /// <summary>Highest alert threshold already shown per block key, per reset.</summary>
     public Dictionary<string, AlertMark> AlertsShown { get; set; } = [];
 
@@ -56,6 +85,8 @@ public sealed class AppSettings
         AlertsShown ??= [];
         Strip ??= new StripPlacement();
         Sidebar ??= new SidebarPlacement();
+        Providers ??= new ProviderSettings();
+        Providers.Normalize();
         if (!string.Equals(Sidebar.Edge, "Left", StringComparison.OrdinalIgnoreCase)) Sidebar.Edge = "Right";
         if (string.IsNullOrWhiteSpace(CliPath)) CliPath = null;
         if (Version < CurrentVersion)

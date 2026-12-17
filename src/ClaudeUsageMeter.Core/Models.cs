@@ -48,12 +48,20 @@ public enum UsageStatus
 }
 
 /// <summary>The result of one refresh. When Status is not Ok, Blocks is empty and Reason says why.</summary>
+/// <param name="PlanName">The plan as the source names it, e.g. "ChatGPT Plus". Null when the source doesn't say.</param>
 public sealed record UsageSnapshot(
     UsageStatus Status,
     IReadOnlyList<UsageBlock> Blocks,
     DateTimeOffset FetchedAt,
     string? Reason = null,
-    string? Notice = null)
+    string? Notice = null,
+    string? PlanName = null)
 {
     public bool IsOk => Status == UsageStatus.Ok && Blocks.Count > 0;
+}
+
+/// <summary>Anything that reads a subscription plan's limits (Claude Code's /usage, Codex's rate limits).</summary>
+public interface IPlanReader
+{
+    Task<UsageSnapshot> ReadAsync(CancellationToken cancel = default);
 }

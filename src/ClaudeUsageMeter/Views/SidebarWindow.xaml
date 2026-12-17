@@ -74,8 +74,7 @@
                             <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Text.Faint}" FontSize="11.5"/>
                         </StackPanel>
                         <Button Grid.Column="2" Style="{StaticResource CardIconButton}" Click="Refresh_Click" ToolTip="Refresh now"
-                                Content="&#xE72C;" AutomationProperties.Name="Refresh now"
-                                Visibility="{Binding IsPlan, Converter={StaticResource BoolToVis}}"/>
+                                Content="&#xE72C;" AutomationProperties.Name="Refresh now"/>
                         <Button Grid.Column="3" Click="Pin_Click" AutomationProperties.Name="Pin this card">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource CardIconButton}">
@@ -132,27 +131,37 @@
 
                     <!-- API: spent and left -->
                     <StackPanel Visibility="{Binding IsMoney, Converter={StaticResource BoolToVis}}" Margin="0,14,0,0">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="{Binding SpentText}" FontFamily="{StaticResource Font.Display}" FontSize="22" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource Brush.Text}"/>
-                                <TextBlock Text="Spent" Style="{StaticResource Text.Faint}" FontSize="11.5"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="1">
-                                <TextBlock Text="{Binding LeftText}" FontFamily="{StaticResource Font.Display}" FontSize="22" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource Brush.TextSecondary}"/>
-                                <TextBlock Text="Left" Style="{StaticResource Text.Faint}" FontSize="11.5"/>
-                            </StackPanel>
-                        </Grid>
-                        <Border Height="4" CornerRadius="2" Background="{DynamicResource Brush.Track}" Margin="0,12,0,0">
-                            <Border Style="{StaticResource LevelFill}" CornerRadius="2" HorizontalAlignment="Left" MinWidth="4" Width="0"
-                                    v:BarFill.Fraction="{Binding Fraction}"/>
-                        </Border>
-                        <TextBlock Text="{Binding DetailText}" Style="{StaticResource Text.Faint}" FontSize="11.5" Margin="0,6,0,0"/>
+                        <StackPanel Visibility="{Binding HasMoneyData, Converter={StaticResource BoolToVis}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding SpentText}" FontFamily="{StaticResource Font.Display}" FontSize="22" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Brush.Text}"/>
+                                    <TextBlock Text="Spent" Style="{StaticResource Text.Faint}" FontSize="11.5"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="{Binding LeftText}" FontFamily="{StaticResource Font.Display}" FontSize="22" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Brush.TextSecondary}"/>
+                                    <TextBlock Text="{Binding LeftLabel}" Style="{StaticResource Text.Faint}" FontSize="11.5"/>
+                                </StackPanel>
+                            </Grid>
+                            <Border Height="4" CornerRadius="2" Background="{DynamicResource Brush.Track}" Margin="0,12,0,0">
+                                <Border Style="{StaticResource LevelFill}" CornerRadius="2" HorizontalAlignment="Left" MinWidth="4" Width="0"
+                                        v:BarFill.Fraction="{Binding Fraction}"/>
+                            </Border>
+                            <TextBlock Text="{Binding DetailText}" Style="{StaticResource Text.Faint}" FontSize="11.5" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <!-- Honest problem state: never a made-up number -->
+                        <StackPanel Visibility="{Binding HasMoneyProblem, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding MoneyProblemTitle}" Style="{StaticResource Text.Body}" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding MoneyProblemReason}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                        </StackPanel>
+
+                        <TextBlock Text="{Binding MoneyUpdatedText}" Style="{StaticResource Text.Faint}" FontSize="11.5" Margin="0,10,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                 </StackPanel>
             </DataTemplate>

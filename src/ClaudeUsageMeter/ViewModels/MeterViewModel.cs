@@ -101,9 +101,13 @@ public sealed class MeterViewModel : Observable
     private string _updatedText = "";
     private string? _staleText;
 
-    public MeterViewModel(UsageService service)
+    /// <param name="productName">The tool the limits come from, for problem text ("Claude Code", "Codex").</param>
+    /// <param name="canSignIn">Whether the app can start that tool's sign-in (only Claude Code's, for now).</param>
+    public MeterViewModel(UsageService service, string productName = "Claude Code", bool canSignIn = true)
     {
         _service = service;
+        ProductName = productName;
+        CanSignIn = canSignIn;
         _service.StateChanged += () => Apply(_service.State);
         _service.RefreshingChanged += () => IsRefreshing = _service.IsRefreshing;
         StripBlocks = new System.Windows.Data.ListCollectionView(Blocks)
@@ -148,12 +152,16 @@ public sealed class MeterViewModel : Observable
     public string? SignInWarning => _state.SignInWarning;
     public bool HasSignInWarning => !string.IsNullOrEmpty(_state.SignInWarning);
 
+    public UsageService Service => _service;
+    public string ProductName { get; }
+    public bool CanSignIn { get; }
+
     public string ProblemTitle => _state.Status switch
     {
-        UsageStatus.LoggedOut => "Sign in again",
-        UsageStatus.CliNotFound => "Claude Code not found",
+        UsageStatus.LoggedOut => CanSignIn ? "Sign in again" : "Not signed in",
+        UsageStatus.CliNotFound => $"{ProductName} not found",
         UsageStatus.Offline => "Offline",
-        UsageStatus.Timeout => "No answer from Claude Code",
+        UsageStatus.Timeout => $"No answer from {ProductName}",
         UsageStatus.FormatChanged => "Couldn't read usage",
         _ => "Couldn't refresh",
     };
@@ -162,7 +170,7 @@ public sealed class MeterViewModel : Observable
 
     public ProblemAction ProblemAction => _state.Status switch
     {
-        UsageStatus.LoggedOut => ProblemAction.SignIn,
+        UsageStatus.LoggedOut when CanSignIn => ProblemAction.SignIn,
         UsageStatus.CliNotFound => ProblemAction.OpenSettings,
         _ => ProblemAction.Retry,
     };

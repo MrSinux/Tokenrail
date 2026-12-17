@@ -60,22 +60,16 @@ public static class ClaudeCli
             WorkingDirectory = WorkingDirectory(),
         };
 
-        var ext = Path.GetExtension(cliPath).ToLowerInvariant();
-        if (ext is ".cmd" or ".bat")
+        var args = safeMode ? UsageArguments.Append(SafeModeFlag) : UsageArguments;
+        if (IsShim(cliPath))
         {
-            // npm-style shims need cmd.exe. Arguments are fixed constants, so there is nothing to inject.
-            psi.FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe");
-            psi.ArgumentList.Add("/d");
-            psi.ArgumentList.Add("/s");
-            psi.ArgumentList.Add("/c");
-            psi.ArgumentList.Add(cliPath);
+            UseCmdShim(psi, cliPath, args);
         }
         else
         {
             psi.FileName = cliPath;
+            foreach (var a in args) psi.ArgumentList.Add(a);
         }
-        foreach (var a in UsageArguments) psi.ArgumentList.Add(a);
-        if (safeMode) psi.ArgumentList.Add(SafeModeFlag);
 
         // Never inherit a running session's identity or IPC handles; plain text output.
         ChildEnvironment.Apply(psi.Environment);
@@ -135,6 +129,22 @@ public static class ClaudeCli
         {
             return Path.GetTempPath();
         }
+    }
+
+    public static bool IsShim(string path) => Path.GetExtension(path).ToLowerInvariant() is ".cmd" or ".bat";
+
+    /// <summary>
+    /// npm-style .cmd shims need cmd.exe. With /s, cmd strips the outermost pair of quotes from the
+    /// command, so the whole command gets one extra pair and the shim path keeps its own (paths with
+    /// spaces, such as a profile folder, would break otherwise). Arguments are fixed constants.
+    /// </summary>
+    public static void UseCmdShim(ProcessStartInfo psi, string shimPath, IEnumerable<string> args)
+    {
+        var list = args.ToList();
+        if (shimPath.Contains('"') || list.Any(a => a.IndexOfAny(['"', '&', '|', '<', '>', '^', '%']) >= 0))
+            throw new ArgumentException("Shim path or arguments contain characters cmd.exe would interpret.");
+        psi.FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        psi.Arguments = $"/d /s /c \"\"{shimPath}\" {string.Join(' ', list.Select(a => a.Contains(' ') ? $"\"{a}\"" : a))}\"";
     }
 
     public static bool IsStartFailure(Exception ex) => ex is Win32Exception or FileNotFoundException or DirectoryNotFoundException;
