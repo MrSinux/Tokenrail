@@ -13,8 +13,8 @@ namespace ClaudeUsageMeter;
 
 public partial class App : Application
 {
-    private const string InstanceName = "Local\\ClaudeUsageMeter.SingleInstance";
-    private const string ShowEventName = "Local\\ClaudeUsageMeter.ShowPopup";
+    private const string InstanceName = "Local\\Tokenrail.SingleInstance";
+    private const string ShowEventName = "Local\\Tokenrail.ShowPopup";
 
     private Mutex? _instanceMutex;
     private EventWaitHandle? _showEvent;
@@ -170,6 +170,8 @@ public partial class App : Application
     // ---------------- Display mode ----------------
 
     private StripWindow? _strip;
+    private SidebarWindow? _sidebar;
+    private RailViewModel? _rail;
 
     internal void SetDisplayMode(DisplayMode mode)
     {
@@ -181,6 +183,21 @@ public partial class App : Application
     private void ApplyDisplayMode()
     {
         var mode = Settings.DisplayMode;
+        if (mode == DisplayMode.Sidebar)
+        {
+            _rail ??= new RailViewModel(ViewModel, IsDemo);
+            if (_sidebar is null)
+            {
+                _sidebar = new SidebarWindow(_rail, Settings);
+                _sidebar.Show();
+            }
+            _sidebar.Start();
+            _popup?.HideAnimated();
+        }
+        else
+        {
+            _sidebar?.Stop();
+        }
         if (mode is DisplayMode.TaskbarStrip or DisplayMode.Both)
         {
             if (_strip is null)
@@ -242,7 +259,7 @@ public partial class App : Application
 
     private static string TooltipText(DisplayState s)
     {
-        var sb = new StringBuilder("Claude Usage Meter");
+        var sb = new StringBuilder("Tokenrail");
         if (s.HasData)
         {
             var now = DateTimeOffset.Now;
@@ -288,6 +305,13 @@ public partial class App : Application
 
     internal void TogglePopup(bool forceOpen = false, Win32.RECT? anchor = null)
     {
+        if (Settings.DisplayMode == DisplayMode.Sidebar && _sidebar is not null)
+        {
+            // The sidebar's cards replace the popup: the tray icon opens the first card and pins it.
+            _sidebar.TogglePinnedFirst();
+            _ = Usage.RefreshIfOlderThan(UsageService.OpenRefreshGap);
+            return;
+        }
         var popup = EnsurePopup();
         if (popup.IsVisible && !forceOpen)
         {
@@ -316,13 +340,39 @@ public partial class App : Application
         var menu = new ContextMenu();
 
         var display = new MenuItem { Header = "Display mode" };
-        foreach (var (mode, label) in new[] { (DisplayMode.TrayPopup, "Tray popup"), (DisplayMode.TaskbarStrip, "Taskbar strip"), (DisplayMode.Both, "Both") })
+        foreach (var (mode, label) in new[] { (DisplayMode.Sidebar, "Sidebar"), (DisplayMode.TrayPopup, "Tray popup"), (DisplayMode.TaskbarStrip, "Taskbar strip"), (DisplayMode.Both, "Tray popup and strip") })
         {
             var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = Settings.DisplayMode == mode };
             item.Click += (_, _) => SetDisplayMode(mode);
             display.Items.Add(item);
         }
-        if (Settings.DisplayMode != DisplayMode.TrayPopup)
+        if (Settings.DisplayMode == DisplayMode.Sidebar)
+        {
+            display.Items.Add(new Separator());
+            var tuck = new MenuItem { Header = "Tuck away when not in use", IsCheckable = true, IsChecked = Settings.Sidebar.Tuck };
+            tuck.Click += (_, _) => { Settings.Sidebar.Tuck = tuck.IsChecked; ApplySettings(); };
+            display.Items.Add(tuck);
+            var left = Settings.Sidebar.Edge == "Left";
+            var edge = new MenuItem { Header = left ? "Move to the right edge" : "Move to the left edge" };
+            edge.Click += (_, _) => { Settings.Sidebar.Edge = left ? "Right" : "Left"; ApplySettings(); };
+            display.Items.Add(edge);
+            var middle = new MenuItem { Header = "Move back to the middle" };
+            middle.Click += (_, _) => { Settings.Sidebar.Offset = -1; ApplySettings(); };
+            display.Items.Add(middle);
+            var monitors = SidebarWindow.MonitorDevices();
+            if (monitors.Count > 1)
+            {
+                for (var i = 0; i < monitors.Count; i++)
+                {
+                    var device = monitors[i];
+                    var item = new MenuItem { Header = $"Sidebar on display {i + 1}", IsCheckable = true,
+                        IsChecked = string.Equals(device, Settings.Sidebar.Monitor, StringComparison.OrdinalIgnoreCase) };
+                    item.Click += (_, _) => { Settings.Sidebar.Monitor = device; Settings.Sidebar.Offset = -1; ApplySettings(); };
+                    display.Items.Add(item);
+                }
+            }
+        }
+        else if (Settings.DisplayMode != DisplayMode.TrayPopup)
         {
             display.Items.Add(new Separator());
             var reset = new MenuItem { Header = "Move strip next to the clock" };
@@ -446,6 +496,7 @@ public partial class App : Application
         Usage.Configure(Settings.CliPath, Settings.RefreshMinutes);
         ViewModel.SetStripHidden(Settings.StripHiddenBlocks);
         ApplyDisplayMode();
+        _sidebar?.ApplySettings();
     }
 
     internal void ResetStripPosition() => _strip?.ResetPosition();

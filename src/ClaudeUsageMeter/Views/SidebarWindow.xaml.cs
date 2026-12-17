@@ -1,0 +1,631 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using ClaudeUsageMeter.Native;
+using ClaudeUsageMeter.Rendering;
+using ClaudeUsageMeter.Services;
+using ClaudeUsageMeter.ViewModels;
+using static ClaudeUsageMeter.Native.Win32;
+
+namespace ClaudeUsageMeter.Views;
+
+/// <summary>
+/// The sidebar: a slim pill of usage rings docked to a screen edge. Hovering a ring grows a card
+/// out of the pill as one liquid shape (see <see cref="LiquidSurface"/>); moving to another ring
+/// slides and morphs it there. When the pointer leaves, the card is absorbed back and the pill
+/// tucks into a slim tab. It is a topmost, non-activating tool window that only the shape itself
+/// takes the mouse in (the transparent rest of the window lets clicks through).
+/// </summary>
+public partial class SidebarWindow : Window
+{
+    // Layout in DIPs. "U" is the distance in from the docked screen edge.
+    private const double PillW = 60, TabW = 7, TabH = 58;
+    private const double Gap = 8, CardW = 250, Pad = 18;
+    private const double Overflow = 180;               // room above and below the pill for the card
+    private const double RingSlot = 66, GearSlot = 44, PillPadTop = 12, PillPadBottom = 8;
+    private const double PillRadius = 26, TabRadius = 3.5, CardRadius = 22;
+    private const double ClosedCardW = -(Gap + 10);   // tucked inside the pill: invisible
+    private const double ClosedCardH = 26;
+
+    private static double WindowW => PillW + Gap + CardW + Pad;
+
+    private readonly RailViewModel _vm;
+    private readonly AppSettings _settings;
+    private readonly LiquidSurface _surface = new();
+    private readonly Spring _expand = new(0, 15, 0.72, 0.002);
+    private readonly Spring _cardW = new(ClosedCardW, 18, 0.7, 0.05);
+    private readonly Spring _cardH = new(ClosedCardH, 18, 0.74, 0.05);
+    private readonly Spring _cardY = new(0, 20, 0.8, 0.05);
+    private readonly Spring _contentFade = new(0, 22, 1.0, 0.004);
+    private readonly Spring _gearGlow = new(0, 24, 1.0, 0.01);
+    private readonly Func<double, bool> _frame;
+
+    private readonly DispatcherTimer _closeTimer = new() { Interval = TimeSpan.FromMilliseconds(260) };
+    private readonly DispatcherTimer _tuckTimer = new() { Interval = TimeSpan.FromMilliseconds(1100) };
+    private readonly DispatcherTimer _introTimer = new() { Interval = TimeSpan.FromSeconds(2.6) };
+    private readonly DispatcherTimer _guard = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
+    private readonly WinEventProc _foregroundProc;
+    private IntPtr _foregroundHook;
+    private IntPtr _hwnd;
+
+    private bool _wanted, _pointerInside, _tuckDue, _intro, _gearHovered;
+    private RailItem? _open;      // the item whose card is open (null while closed or closing)
+    private RailItem? _pinned;
+    private double _cardContentH = 120;
+    private double _workTopDip, _workBottomDip;
+    private RECT _placedWork;
+
+    // Press, click and vertical drag.
+    private bool _pressed, _dragging;
+    private POINT _pressPoint;
+    private int _pressTop;
+
+    public SidebarWindow(RailViewModel vm, AppSettings settings)
+    {
+        InitializeComponent();
+        _vm = vm;
+        _settings = settings;
+        _frame = Frame;
+        _foregroundProc = OnForegroundChanged;
+        RingList.ItemsSource = vm.Items;
+        TabDots.ItemsSource = vm.Items;
+        vm.Items.CollectionChanged += (_, _) => Dispatcher.BeginInvoke(Place, DispatcherPriority.Background);
+
+        SourceInitialized += OnSourceInitialized;
+        DpiChanged += (_, _) => Dispatcher.BeginInvoke(Place, DispatcherPriority.Background);
+
+        Root.MouseEnter += (_, _) => PointerEntered();
+        Root.MouseMove += OnMouseMove;
+        Root.MouseLeave += (_, _) => { if (!_pressed) PointerLeft(); };
+        Root.MouseLeftButtonDown += OnPress;
+        Root.MouseLeftButtonUp += OnRelease;
+        Root.MouseRightButtonUp += (_, e) => { e.Handled = true; App.Current.ShowMenu(null); };
+        Root.LostMouseCapture += (_, _) => { if (_dragging) EndDrag(); _pressed = false; };
+
+        // Card content can change height while open (a limit appears, a problem state, a refresh).
+        CardHost.SizeChanged += (_, e) =>
+        {
+            if (_open is null || Math.Abs(e.NewSize.Height - _cardContentH) < 0.5) return;
+            _cardContentH = Math.Ceiling(e.NewSize.Height);
+            _cardH.Target = _cardContentH;
+            _cardY.Target = ClampCardY(RingCenterY(Math.Max(0, _vm.Items.IndexOf(_open))), _cardContentH);
+            AnimationLoop.Run(_frame);
+        };
+        _closeTimer.Tick += (_, _) => { _closeTimer.Stop(); if (!_pointerInside) ShowCard(_pinned); };
+        _tuckTimer.Tick += (_, _) => { _tuckTimer.Stop(); _tuckDue = true; UpdateExpand(); };
+        _introTimer.Tick += (_, _) => { _introTimer.Stop(); _intro = false; if (!_pointerInside) _tuckDue = true; UpdateExpand(); };
+        _guard.Tick += (_, _) => Guard();
+    }
+
+    private bool RightEdge => !string.Equals(_settings.Sidebar.Edge, "Left", StringComparison.OrdinalIgnoreCase);
+    private bool Tucks => _settings.Sidebar.Tuck;
+    private double FullPillHeight => PillPadTop + Math.Max(1, _vm.Items.Count) * RingSlot + GearSlot + PillPadBottom;
+    private double PillCenterY => Overflow + FullPillHeight / 2;
+    private double RingCenterY(int index) => Overflow + PillPadTop + index * RingSlot + 4 + 22;
+
+    /// <summary>Window x for a distance in from the docked edge.</summary>
+    private double X(double u) => RightEdge ? WindowW - u : u;
+    private double U(double x) => RightEdge ? WindowW - x : x;
+
+    // ---------------- Lifecycle ----------------
+
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        _hwnd = new WindowInteropHelper(this).Handle;
+        WindowEffects.MakeToolWindow(this, noActivate: true);
+        // MakeToolWindow adds a resize frame for the popup's shadow; this window draws its own.
+        const int GWL_STYLE = -16, WS_THICKFRAME = 0x00040000;
+        var style = (long)GetWindowLongPtr(_hwnd, GWL_STYLE) & ~(long)WS_THICKFRAME;
+        SetWindowLongPtr(_hwnd, GWL_STYLE, new IntPtr(style));
+        HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
+        Place();
+    }
+
+    public void Start()
+    {
+        _wanted = true;
+        if (_foregroundHook == IntPtr.Zero)
+            _foregroundHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _foregroundProc, 0, 0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        _guard.Start();
+        // Say hello: slide out, then tuck away after a moment so you see where it lives.
+        _intro = true;
+        _tuckDue = false;
+        _introTimer.Start();
+        Evaluate();
+        UpdateExpand();
+    }
+
+    public void Stop()
+    {
+        _wanted = false;
+        _guard.Stop();
+        if (_foregroundHook != IntPtr.Zero) { UnhookWinEvent(_foregroundHook); _foregroundHook = IntPtr.Zero; }
+        Hide();
+    }
+
+    /// <summary>From the tray icon: open the first card and keep it open, or put it all away again.</summary>
+    public void TogglePinnedFirst()
+    {
+        if (_pinned is not null)
+        {
+            SetPinned(null);
+            _tuckDue = !_pointerInside;
+            ShowCard(null);
+        }
+        else if (_vm.Items.Count > 0)
+        {
+            SetPinned(_vm.Items[0]);
+            ShowCard(_vm.Items[0]);
+        }
+        UpdateExpand();
+    }
+
+    // ---------------- Visibility and placement ----------------
+
+    private void Evaluate()
+    {
+        if (!_wanted) return;
+        var mon = PickMonitor();
+        var show = !ForegroundIsFullScreen(mon.rcMonitor);
+        if (show && !IsVisible)
+        {
+            Show();
+            Place();
+        }
+        else if (!show && IsVisible)
+        {
+            Hide();
+        }
+    }
+
+    private void Guard()
+    {
+        if (!_wanted) return;
+        Evaluate();
+        if (!IsVisible) return;
+        var work = PickMonitor().rcWork;
+        if (!Same(work, _placedWork)) Place();
+        BringToTop();
+    }
+
+    private void OnForegroundChanged(IntPtr hook, int evt, IntPtr hwnd, int idObject, int idChild, int thread, int time)
+    {
+        Evaluate();
+        if (IsVisible) BringToTop();
+    }
+
+    private void BringToTop() =>
+        SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+
+    private MONITORINFOEX PickMonitor()
+    {
+        MONITORINFOEX? chosen = null, primary = null;
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr h, IntPtr _, ref RECT _, IntPtr _) =>
+        {
+            var mi = MonitorInfo(h);
+            if ((mi.dwFlags & 1) != 0) primary = mi;
+            if (string.Equals(mi.szDevice, _settings.Sidebar.Monitor, StringComparison.OrdinalIgnoreCase)) chosen = mi;
+            return true;
+        }, IntPtr.Zero);
+        return chosen ?? primary ?? MonitorInfo(MonitorFromPoint(new POINT(0, 0), MONITOR_DEFAULTTOPRIMARY));
+    }
+
+    public static IReadOnlyList<string> MonitorDevices()
+    {
+        var list = new List<string>();
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr h, IntPtr _, ref RECT _, IntPtr _) =>
+        {
+            list.Add(MonitorInfo(h).szDevice);
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
+    private void Place()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        var mon = PickMonitor();
+        var work = mon.rcWork;
+        var monitorHandle = MonitorFromRect(ref work, MONITOR_DEFAULTTONEAREST);
+        // Move onto the target monitor first so WPF adopts its DPI before we size ourselves.
+        if (MonitorFromWindow(_hwnd, MONITOR_DEFAULTTONEAREST) != monitorHandle)
+            SetWindowPos(_hwnd, HWND_TOPMOST, work.Left, work.Top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        var s = VisualTreeHelper.GetDpi(this).DpiScaleX;
+
+        Width = WindowW;
+        Height = FullPillHeight + 2 * Overflow;
+        var wPx = (int)Math.Ceiling(Width * s);
+        var hPx = (int)Math.Ceiling(Height * s);
+        var halfPill = FullPillHeight / 2 * s;
+        var minC = work.Top + halfPill + 8 * s;
+        var maxC = work.Bottom - halfPill - 8 * s;
+        var offset = _settings.Sidebar.Offset is >= 0 and <= 1 ? _settings.Sidebar.Offset : 0.5;
+        var center = maxC > minC ? minC + offset * (maxC - minC) : (work.Top + work.Bottom) / 2.0;
+        var top = (int)Math.Round(center - PillCenterY * s);
+        var left = RightEdge ? work.Right - wPx : work.Left;
+        SetWindowPos(_hwnd, HWND_TOPMOST, left, top, wPx, hPx, SWP_NOACTIVATE);
+        _placedWork = work;
+        _workTopDip = (work.Top - top) / s;
+        _workBottomDip = (work.Bottom - top) / s;
+
+        if (_surface.EnsureSize(Width, Height, s)) Surface.Source = _surface.Bitmap;
+        Layer.Width = Width;
+        Layer.Height = Height;
+        Canvas.SetLeft(PillContent, X(PillW) - (RightEdge ? 0 : PillW));
+        Canvas.SetTop(PillContent, Overflow);
+        LayoutFrame();
+        AnimationLoop.Run(_frame);
+    }
+
+    private bool ForegroundIsFullScreen(RECT monitor)
+    {
+        var fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero || fg == _hwnd || fg == GetShellWindow() || fg == GetDesktopWindow()) return false;
+        var cls = ClassName(fg);
+        if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow")
+            return false;
+        if (!GetWindowRect(fg, out var r)) return false;
+        return r.Left <= monitor.Left && r.Top <= monitor.Top && r.Right >= monitor.Right && r.Bottom >= monitor.Bottom;
+    }
+
+    private static bool Same(RECT a, RECT b) => a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom;
+
+    // ---------------- Pointer ----------------
+
+    private void PointerEntered()
+    {
+        _pointerInside = true;
+        _closeTimer.Stop();
+        _tuckTimer.Stop();
+        _tuckDue = false;
+        UpdateExpand();
+    }
+
+    private void PointerLeft()
+    {
+        _pointerInside = false;
+        _gearHovered = false;
+        _gearGlow.Target = 0;
+        _closeTimer.Stop();
+        _closeTimer.Start();
+        if (Tucks && _pinned is null)
+        {
+            _tuckTimer.Stop();
+            _tuckTimer.Start();
+        }
+        AnimationLoop.Run(_frame);
+    }
+
+    private void OnMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_pointerInside) PointerEntered();
+        if (_pressed)
+        {
+            DragTo();
+            return;
+        }
+        var p = e.GetPosition(this);
+        var hit = HitTest(p);
+        var gear = hit == Hit.Gear;
+        if (gear != _gearHovered)
+        {
+            _gearHovered = gear;
+            _gearGlow.Target = gear ? 1 : 0;
+            AnimationLoop.Run(_frame);
+        }
+        if (hit == Hit.Ring) ShowCard(_vm.Items[RingIndex(p.Y)]);
+        else if (hit == Hit.Gear) ShowCard(_pinned);
+        // Elsewhere (the card, the necks, the flare): keep what's open.
+    }
+
+    private enum Hit { None, Ring, Gear, Pill, Card }
+
+    private Hit HitTest(Point p)
+    {
+        var u = U(p.X);
+        var expanded = _expand.Value > 0.75;
+        var top = Overflow;
+        var bottom = Overflow + FullPillHeight;
+        if (u <= PillW + 2 && p.Y >= top - 2 && p.Y <= bottom + 2)
+        {
+            if (!expanded) return Hit.Pill;
+            var i = RingIndex(p.Y);
+            if (i >= 0 && i < _vm.Items.Count) return Hit.Ring;
+            if (p.Y >= Overflow + PillPadTop + _vm.Items.Count * RingSlot) return Hit.Gear;
+            return Hit.Pill;
+        }
+        if (_open is not null && u > PillW && u <= PillW + Gap + _cardW.Value)
+        {
+            var h = _cardH.Value / 2;
+            if (p.Y >= _cardY.Value - h && p.Y <= _cardY.Value + h) return Hit.Card;
+        }
+        return Hit.None;
+    }
+
+    private static int RingIndex(double y) => (int)Math.Floor((y - Overflow - PillPadTop) / RingSlot);
+
+    private void OnPress(object sender, MouseButtonEventArgs e)
+    {
+        var hit = HitTest(e.GetPosition(this));
+        if (hit is not (Hit.Ring or Hit.Gear or Hit.Pill)) return;
+        _pressed = true;
+        _dragging = false;
+        GetCursorPos(out _pressPoint);
+        GetWindowRect(_hwnd, out var r);
+        _pressTop = r.Top;
+        Root.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void DragTo()
+    {
+        GetCursorPos(out var p);
+        var dy = p.Y - _pressPoint.Y;
+        var s = VisualTreeHelper.GetDpi(this).DpiScaleY;
+        if (!_dragging && Math.Abs(dy) < 5 * s) return;
+        if (!_dragging)
+        {
+            _dragging = true;
+            ShowCard(null);
+        }
+        var work = _placedWork;
+        var halfPill = FullPillHeight / 2 * s;
+        var minTop = (int)(work.Top + halfPill + 8 * s - PillCenterY * s);
+        var maxTop = (int)(work.Bottom - halfPill - 8 * s - PillCenterY * s);
+        var top = Math.Clamp(_pressTop + dy, minTop, Math.Max(minTop, maxTop));
+        GetWindowRect(_hwnd, out var r);
+        SetWindowPos(_hwnd, HWND_TOPMOST, r.Left, top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        _workTopDip = (work.Top - top) / s;
+        _workBottomDip = (work.Bottom - top) / s;
+    }
+
+    private void OnRelease(object sender, MouseButtonEventArgs e)
+    {
+        if (!_pressed) return;
+        _pressed = false;
+        var wasDragging = _dragging;
+        Root.ReleaseMouseCapture();
+        e.Handled = true;
+        if (wasDragging)
+        {
+            EndDrag();
+            return;
+        }
+        var p = e.GetPosition(this);
+        switch (HitTest(p))
+        {
+            case Hit.Ring:
+                var item = _vm.Items[RingIndex(p.Y)];
+                SetPinned(_pinned == item ? null : item);
+                ShowCard(item);
+                break;
+            case Hit.Gear:
+                App.Current.OpenSettings();
+                break;
+        }
+    }
+
+    private void EndDrag()
+    {
+        _dragging = false;
+        var s = VisualTreeHelper.GetDpi(this).DpiScaleY;
+        GetWindowRect(_hwnd, out var r);
+        var work = _placedWork;
+        var halfPill = FullPillHeight / 2 * s;
+        var minC = work.Top + halfPill + 8 * s;
+        var maxC = work.Bottom - halfPill - 8 * s;
+        var center = r.Top + PillCenterY * s;
+        _settings.Sidebar.Offset = maxC > minC ? Math.Clamp((center - minC) / (maxC - minC), 0, 1) : 0.5;
+        _settings.Sidebar.Monitor = PickMonitor().szDevice;
+        SettingsStore.Save(_settings);
+    }
+
+    // ---------------- Card and pin ----------------
+
+    private void SetPinned(RailItem? item)
+    {
+        if (_pinned is not null) _pinned.IsPinned = false;
+        _pinned = item;
+        if (item is not null) item.IsPinned = true;
+        if (item is null && !_pointerInside && Tucks)
+        {
+            _tuckTimer.Stop();
+            _tuckTimer.Start();
+        }
+    }
+
+    private void ShowCard(RailItem? item)
+    {
+        if (item == _open) return;
+        var wasOpen = _open is not null;
+        if (_open is not null) _open.IsActive = false;
+        _open = item;
+        if (item is null)
+        {
+            _cardW.Target = ClosedCardW;
+            _cardH.Target = ClosedCardH;
+            _contentFade.Target = 0;
+            AnimationLoop.Run(_frame);
+            return;
+        }
+
+        item.IsActive = true;
+        CardHost.Resources["Brush.Calm"] = item.AccentBrush;
+        CardContent.Content = item;
+        // Lay the card out now so it opens at its real height (list rows only exist after a layout pass).
+        CardHost.UpdateLayout();
+        _cardContentH = Math.Ceiling(CardHost.ActualHeight);
+
+        var index = _vm.Items.IndexOf(item);
+        var y = ClampCardY(RingCenterY(Math.Max(0, index)), _cardContentH);
+        if (!wasOpen)
+        {
+            // Grow from a small blob at the ring.
+            _cardY.Snap(RingCenterY(Math.Max(0, index)));
+            _cardY.Target = y;
+            if (_cardW.Value < 0) _cardH.Snap(ClosedCardH);
+        }
+        else
+        {
+            _cardY.Target = y;
+        }
+        _cardW.Target = CardW;
+        _cardH.Target = _cardContentH;
+        _contentFade.Snap(0);
+        _contentFade.Target = 1;
+        UpdateExpand();
+        AnimationLoop.Run(_frame);
+    }
+
+    private double ClampCardY(double y, double h)
+    {
+        var min = Math.Max(_workTopDip, 0) + h / 2 + 8;
+        var max = Math.Min(_workBottomDip, Height) - h / 2 - 8;
+        return max > min ? Math.Clamp(y, min, max) : (min + max) / 2;
+    }
+
+    private void UpdateExpand()
+    {
+        var keepOpen = !Tucks || _pointerInside || _pinned is not null || _intro || _open is not null;
+        if (keepOpen) _tuckDue = false;
+        _expand.Target = keepOpen || !_tuckDue ? 1 : 0;
+        AnimationLoop.Run(_frame);
+    }
+
+    private void Pin_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not RailItem item) return;
+        SetPinned(_pinned == item ? null : item);
+    }
+
+    private void Refresh_Click(object sender, RoutedEventArgs e) => _ = App.Current.Usage.RefreshAsync();
+
+    private void ProblemAction_Click(object sender, RoutedEventArgs e)
+    {
+        switch (_vm.Meter.ProblemAction)
+        {
+            case ProblemAction.SignIn: App.Current.StartSignIn(); break;
+            case ProblemAction.OpenSettings: App.Current.OpenSettings(); break;
+            default: _ = App.Current.Usage.RefreshAsync(); break;
+        }
+    }
+
+    // ---------------- Frame ----------------
+
+    private bool Frame(double dt)
+    {
+        var moving = _expand.Step(dt);
+        moving |= _cardW.Step(dt);
+        moving |= _cardH.Step(dt);
+        moving |= _cardY.Step(dt);
+        moving |= _contentFade.Step(dt);
+        moving |= _gearGlow.Step(dt);
+        LayoutFrame();
+        return moving;
+    }
+
+    private static double Clamp01(double v) => Math.Clamp(v, 0, 1);
+    private static double Lerp(double a, double b, double t) => a + (b - a) * t;
+
+    private void LayoutFrame()
+    {
+        if (_surface.Bitmap is null) return;
+        var e = _expand.Value;
+        var ec = Clamp01(e);
+        var full = FullPillHeight;
+        var pillW = Lerp(TabW, PillW, e);
+        var pillH = Lerp(TabH, full, ec);
+        var pillTop = PillCenterY - pillH / 2;
+
+        // The card is drawn from inside the pill outwards; closed, it sits wholly inside the pill.
+        var cardU0 = Math.Max(2, pillW - 28);
+        var cardU1 = PillW + Gap + _cardW.Value;
+        var stretch = Math.Min(Math.Abs(_cardY.Velocity) * 0.03, 26); // vertical speed stretches it a little
+        var cardH = Math.Max(ClosedCardH * 0.5, _cardH.Value + stretch);
+        var shape = new LiquidShape
+        {
+            PillTop = pillTop,
+            PillBottom = pillTop + pillH,
+            PillWidth = pillW,
+            PillRadius = Lerp(TabRadius, PillRadius, ec),
+            HasCard = cardU1 > pillW - 2 && ec > 0.2,
+            CardU0 = cardU0,
+            CardU1 = cardU1,
+            CardTop = _cardY.Value - cardH / 2,
+            CardBottom = _cardY.Value + cardH / 2,
+            CardRadius = CardRadius,
+        };
+        if (Tucks)
+        {
+            shape.HotTop = Overflow;
+            shape.HotBottom = Overflow + full;
+        }
+        _surface.Render(shape, RightEdge);
+
+        // Rings fade and slide in as the pill opens.
+        PillContent.Opacity = Clamp01((e - 0.45) / 0.55);
+        PillSlide.X = (1 - ec) * 22 * (RightEdge ? 1 : -1);
+        PillContent.Visibility = e > 0.3 ? Visibility.Visible : Visibility.Hidden;
+        GearBack.Opacity = _gearGlow.Value;
+
+        // Level dots on the tucked tab.
+        TabDots.Opacity = Clamp01(1 - e * 2.2);
+        TabDots.Visibility = TabDots.Opacity > 0.01 ? Visibility.Visible : Visibility.Hidden;
+        if (TabDots.Visibility == Visibility.Visible)
+        {
+            if (TabDots.ActualHeight <= 0) TabDots.UpdateLayout();
+            Canvas.SetLeft(TabDots, X(TabW / 2) - 2);
+            Canvas.SetTop(TabDots, PillCenterY - TabDots.ActualHeight / 2);
+        }
+
+        // Card content: laid out at its full size, revealed by the growing shape.
+        var cardVisible = shape.HasCard && _cardW.Value > 4;
+        CardHost.Visibility = cardVisible ? Visibility.Visible : Visibility.Hidden;
+        if (cardVisible)
+        {
+            var hostLeftU = PillW + Gap;
+            var hostLeft = RightEdge ? X(hostLeftU + CardW) : X(hostLeftU);
+            var hostTop = _cardY.Value - _cardContentH / 2;
+            Canvas.SetLeft(CardHost, hostLeft);
+            Canvas.SetTop(CardHost, hostTop);
+            var visibleW = Math.Clamp(cardU1 - hostLeftU, 0, CardW);
+            var clipLeft = RightEdge ? CardW - visibleW : 0;
+            var clipTop = shape.CardTop - hostTop;
+            var clip = new Rect(clipLeft, Math.Max(0, clipTop), visibleW, Math.Max(0, Math.Min(_cardContentH, shape.CardBottom - hostTop) - Math.Max(0, clipTop)));
+            CardHost.Clip = new RectangleGeometry(clip, 14, 14);
+            CardContent.Opacity = _contentFade.Value * Clamp01((_cardW.Value - CardW * 0.35) / (CardW * 0.45));
+        }
+    }
+
+    // ---------------- Messages ----------------
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_MOUSEACTIVATE)
+        {
+            handled = true;
+            return new IntPtr(MA_NOACTIVATE); // never steals focus from your app
+        }
+        if (msg is WM_DISPLAYCHANGE or WM_SETTINGCHANGE)
+            Dispatcher.BeginInvoke(Place, DispatcherPriority.Background);
+        return IntPtr.Zero;
+    }
+
+    /// <summary>Re-reads edge, monitor and tuck settings.</summary>
+    public void ApplySettings()
+    {
+        Place();
+        if (!Tucks) _tuckDue = false;
+        UpdateExpand();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        Stop();
+        base.OnClosed(e);
+    }
+}

@@ -42,6 +42,7 @@ public partial class SettingsWindow : Window
 
     private void Load()
     {
+        ModeSidebar.IsChecked = S.DisplayMode == DisplayMode.Sidebar;
         ModeTray.IsChecked = S.DisplayMode == DisplayMode.TrayPopup;
         ModeStrip.IsChecked = S.DisplayMode == DisplayMode.TaskbarStrip;
         ModeBoth.IsChecked = S.DisplayMode == DisplayMode.Both;
@@ -81,7 +82,10 @@ public partial class SettingsWindow : Window
     private void Mode_Checked(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        S.DisplayMode = ModeStrip.IsChecked == true ? DisplayMode.TaskbarStrip : ModeBoth.IsChecked == true ? DisplayMode.Both : DisplayMode.TrayPopup;
+        S.DisplayMode = ModeSidebar.IsChecked == true ? DisplayMode.Sidebar
+            : ModeStrip.IsChecked == true ? DisplayMode.TaskbarStrip
+            : ModeBoth.IsChecked == true ? DisplayMode.Both
+            : DisplayMode.TrayPopup;
         Save();
     }
 

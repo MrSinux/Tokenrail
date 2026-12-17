@@ -32,9 +32,10 @@
         <Border Style="{StaticResource Section}">
             <StackPanel>
                 <TextBlock Text="Show the meter as" Style="{StaticResource SectionTitle}"/>
+                <RadioButton x:Name="ModeSidebar" Content="Sidebar on the screen edge" Style="{StaticResource RadioLine}" GroupName="mode" Checked="Mode_Checked"/>
                 <RadioButton x:Name="ModeTray" Content="Tray icon and popup" Style="{StaticResource RadioLine}" GroupName="mode" Checked="Mode_Checked"/>
                 <RadioButton x:Name="ModeStrip" Content="Taskbar strip" Style="{StaticResource RadioLine}" GroupName="mode" Checked="Mode_Checked"/>
-                <RadioButton x:Name="ModeBoth" Content="Both" Style="{StaticResource RadioLine}" GroupName="mode" Checked="Mode_Checked"/>
+                <RadioButton x:Name="ModeBoth" Content="Tray popup and strip" Style="{StaticResource RadioLine}" GroupName="mode" Checked="Mode_Checked"/>
                 <Button x:Name="ResetStrip" Content="Move the strip back next to the clock" Style="{StaticResource LinkButton}" Margin="28,6,0,0"
                         HorizontalAlignment="Left" Click="ResetStrip_Click"/>
             </StackPanel>
