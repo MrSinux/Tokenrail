@@ -299,7 +299,7 @@ public partial class SidebarWindow : Window
         _workTopDip = (work.Top - top) / s;
         _workBottomDip = (work.Bottom - top) / s;
 
-        if (_surface.EnsureSize(Width, Height, s)) Surface.Source = _surface.Bitmap;
+        if (_surface.EnsureSize(Width, Height, DocsMode ? DocsScale : s)) Surface.Source = _surface.Bitmap;
         Layer.Width = Width;
         Layer.Height = Height;
         Canvas.SetLeft(PillContent, X(PillW) - (RightEdge ? 0 : PillW));

@@ -16,6 +16,9 @@ public partial class SidebarWindow
     /// <summary>Invisible, never activated, never hidden for full-screen apps.</summary>
     internal bool SnapMode { get; set; }
 
+    /// <summary>Recording the README's pictures (<c>--docs</c>): the shape is drawn at 2x.</summary>
+    internal bool DocsMode { get; set; }
+
     internal async Task RunSnapshotsAsync(string folder)
     {
         Directory.CreateDirectory(folder);

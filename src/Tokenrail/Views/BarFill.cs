@@ -32,7 +32,8 @@ public static class BarFill
             parent.SizeChanged += (_, _) => Layout(fe);
         }
 
-        if (WindowEffects.ReducedMotion || !fe.IsLoaded)
+        // Recording (manual clock): bars sit at their value, so every frame shows the real number.
+        if (WindowEffects.ReducedMotion || Rendering.AnimationLoop.Manual || !fe.IsLoaded)
         {
             fe.BeginAnimation(ShownProperty, null);
             fe.SetValue(ShownProperty, to);

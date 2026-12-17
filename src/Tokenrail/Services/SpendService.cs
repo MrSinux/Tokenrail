@@ -100,6 +100,14 @@ public sealed class SpendService
         }
     }
 
+    /// <summary>Docs recording only: show this answer as if the provider had just given it.</summary>
+    internal void ShowForDocs(SpendSnapshot snap)
+    {
+        _latest = snap;
+        _lastGood = snap.IsOk ? snap : null;
+        Recompute();
+    }
+
     public void Recompute()
     {
         var now = DateTimeOffset.Now;

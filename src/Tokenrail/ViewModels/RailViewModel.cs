@@ -300,7 +300,7 @@ public sealed class RailItem : Observable
 public sealed class RailViewModel
 {
     public const string ClaudePlanKey = "claude-plan", CodexPlanKey = "codex-plan";
-    private static readonly string[] Order = [ClaudePlanKey, CodexPlanKey, "anthropic-api", "openai-api", "openrouter"];
+    private static readonly string[] Order = [ClaudePlanKey, CodexPlanKey, "anthropic-api", "openai-api"];
 
     public RailViewModel(MeterViewModel meter)
     {
@@ -346,14 +346,6 @@ public sealed class RailViewModel
         var item = new RailItem(id, title, logo, accent);
         item.BindSpend(service, budget, myrPerUsd);
         Insert(item);
-    }
-
-    /// <summary>Screenshots only: a made-up OpenRouter ring like the one in the reference reel.</summary>
-    public void AddDemoExtras()
-    {
-        var openrouter = new RailItem("openrouter", "OpenRouter", "openrouter", Color.FromRgb(0x7C, 0xC4, 0xF8));
-        openrouter.SetMoney(10.40m, 20.00m, "This month", 2_100_000);
-        Insert(openrouter);
     }
 
     private void Insert(RailItem item)

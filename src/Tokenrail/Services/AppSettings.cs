@@ -123,8 +123,12 @@ public static class SettingsStore
         return fresh;
     }
 
+    /// <summary>Recordings for the README run on default settings and must never overwrite the real ones.</summary>
+    public static bool ReadOnly { get; set; }
+
     public static void Save(AppSettings settings)
     {
+        if (ReadOnly) return;
         try
         {
             Directory.CreateDirectory(Folder);

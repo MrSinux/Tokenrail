@@ -44,7 +44,7 @@ public sealed class Spring
             Velocity = 0;
             return false;
         }
-        if (WindowEffects.ReducedMotion)
+        if (WindowEffects.ReducedMotion && !AnimationLoop.Manual)
         {
             Snap(Target);
             return false;
@@ -73,12 +73,19 @@ public static class AnimationLoop
     private static TimeSpan _last;
     private static bool _hooked, _inFrame;
 
+    /// <summary>
+    /// Recording the README's pictures: frames advance only through <see cref="Tick"/>, by a fixed
+    /// step, so a recording is the same every time and ignores how long each frame takes to save.
+    /// Motion plays even when Windows' animation effects are off.
+    /// </summary>
+    public static bool Manual { get; set; }
+
     /// <summary>Calls <paramref name="frame"/> every frame with dt (seconds) until it returns false.</summary>
     public static void Run(Func<double, bool> frame)
     {
         if (Active.Contains(frame) || Pending.Contains(frame)) return;
         if (_inFrame) Pending.Add(frame); else Active.Add(frame);
-        if (!_hooked)
+        if (!_hooked && !Manual)
         {
             _hooked = true;
             _last = TimeSpan.Zero;
@@ -86,13 +93,23 @@ public static class AnimationLoop
         }
     }
 
+    /// <summary>One frame of <paramref name="dt"/> seconds, in <see cref="Manual"/> mode.</summary>
+    public static void Tick(double dt) => Advance(dt);
+
+    /// <summary>Nothing is moving.</summary>
+    public static bool IsIdle => Active.Count == 0 && Pending.Count == 0;
+
     private static void OnRendering(object? sender, EventArgs e)
     {
         var now = e is RenderingEventArgs r ? r.RenderingTime : TimeSpan.FromMilliseconds(Environment.TickCount64);
         if (now == _last) return; // WPF can raise Rendering more than once per frame
         var dt = _last == TimeSpan.Zero ? 1 / 60.0 : Math.Clamp((now - _last).TotalSeconds, 1 / 240.0, 1 / 20.0);
         _last = now;
+        Advance(dt);
+    }
 
+    private static void Advance(double dt)
+    {
         _inFrame = true;
         try
         {
@@ -110,7 +127,7 @@ public static class AnimationLoop
         }
         Active.AddRange(Pending);
         Pending.Clear();
-        if (Active.Count == 0)
+        if (Active.Count == 0 && _hooked)
         {
             CompositionTarget.Rendering -= OnRendering;
             _hooked = false;

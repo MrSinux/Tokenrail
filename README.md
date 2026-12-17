@@ -1,113 +1,133 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.png">
-    <img src="docs/hero.png" width="100%" alt="Claude Usage Meter: your Claude plan usage, always in view. A Windows 11 desktop corner shows the meter's popup with three usage blocks (current session 34%, current week for all models 67% in amber, current week for one model 12%), each with a bar and a reset countdown. Below it, the taskbar strip repeats the three numbers and the tray ring shows 34.">
+    <img src="docs/hero.png" width="100%" alt="Tokenrail: your AI limits and spend, one hover away. A Windows 11 desktop with a dark pill of four usage rings docked to its right edge: Claude plan 67%, ChatGPT plan 41%, Anthropic API 73% of budget in amber, OpenAI API 21%. A card has grown out of the pill as one liquid shape, showing the Claude plan's session at 34%, week at 67% in amber and Fable at 12%, each with a reset countdown.">
   </picture>
 </p>
 
 <p align="center">
-  <a href="https://github.com/MrSinux/ClaudeUsageMeter/actions/workflows/ci.yml"><img src="https://github.com/MrSinux/ClaudeUsageMeter/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="https://github.com/MrSinux/Tokenrail/actions/workflows/ci.yml"><img src="https://github.com/MrSinux/Tokenrail/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
-  <a href="https://github.com/MrSinux/ClaudeUsageMeter/releases/latest"><img src="https://img.shields.io/badge/release-v1.0.0-teal" alt="Release v1.0.0"></a>
+  <a href="https://github.com/MrSinux/Tokenrail/releases/latest"><img src="https://img.shields.io/badge/release-v2.0.0-teal" alt="Release v2.0.0"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2011-0078D4" alt="Platform: Windows 11">
   <img src="https://img.shields.io/badge/status-unofficial%20%C2%B7%20community%20tool-lightgrey" alt="Status: unofficial community tool">
 </p>
 
-**Claude Usage Meter** shows your Claude plan usage on the Windows 11 desktop, so you never have to open the usage page.\
-A ring in the notification area, a popup with every usage block and a live reset countdown, and an optional strip on the taskbar.\
-It reads the numbers only through the official Claude Code CLI (`claude /usage`). It never touches your sign-in tokens, never calls Anthropic's servers itself, and a check costs no usage.\
-Built with .NET 8 and WPF. One self-contained exe, about 44 MB of RAM, near-zero CPU between refreshes.
+**Tokenrail** keeps your AI usage at the edge of the Windows 11 screen, so you never have to open a usage page.\
+A dark pill of rings tucks into a slim tab on the screen edge. Point at it and it slides out; hover a ring and a card grows out of the pill with the details: your **Claude plan** limits, your **ChatGPT plan's** Codex limits, and what the **Anthropic and OpenAI APIs** cost you this month against budgets you set.\
+Plan limits come from the official Claude Code and Codex command-line tools, never from your sign-in tokens. API spend comes from the providers' read-only usage and cost reports, with Admin keys you add yourself and that are kept in Windows Credential Manager.\
+Built with .NET 8 and WPF. One self-contained exe, about 50 MB of RAM, near-zero CPU between refreshes.
 
 > [!NOTE]
-> **Unofficial.** Claude Usage Meter is an independent open-source project. It is not affiliated with, endorsed by or supported by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC, and are used here only to describe what the app works with.
+> **Unofficial.** Tokenrail is an independent open-source project. It is not affiliated with, endorsed by or supported by Anthropic, OpenAI or Google. Claude, Claude Code, ChatGPT, Codex and the provider logos are trademarks of their owners and are used here only to show which service a number belongs to.
 
 ## How it works
 
-1. Every 2 minutes (1 to 15 in Settings), when you open the popup (at most every 30 s), and after the PC wakes from sleep, the meter runs one command as a hidden child process:
+Tokenrail has three kinds of source. The Claude plan ring is always there; the others appear once their source is found or their key is stored.
+
+1. **Claude plan.** Every 2 minutes (1 to 15 in Settings), on a tray click (at most every 30 s) and after the PC wakes from sleep, Tokenrail runs one command as a hidden child process:
 
    ```text
    claude -p /usage --output-format text --no-session-persistence --safe-mode
    ```
 
-2. `/usage` is a local Claude Code command. It prints your plan's usage panel and **does not start a model turn**, so it uses none of the usage it measures. (Checked with the JSON output: 0 turns, 0 tokens, $0.)
-3. The meter parses every `<label>: <n>% used · resets <when>` line it finds. Blocks are read generically, so a renamed or new block (for example a different model's weekly limit) shows up without an update.
-4. Each block becomes a bar with its % used, a colour (calm under 60%, amber from 60 to 85%, red above 85%) and a live countdown to its reset.
-5. The tray ring shows the session % (or the first block when there is no session block). The strip and the popup show every block.
-6. Optional Windows notifications fire at 80% and 95%, once per block per reset.
-7. If a read fails, the meter says so honestly: it keeps the last good numbers **dimmed** for up to 10 minutes, then shows `--` with a short reason. It never shows a made-up number.
+   `/usage` is a local Claude Code command. It prints your plan's usage panel and **does not start a model turn**, so it uses none of the usage it measures. Every `<label>: <n>% used · resets <when>` line becomes a limit, so a renamed or new limit shows up without an update.
+2. **ChatGPT plan (Codex limits).** If the Codex CLI is installed (on its own, or bundled with OpenAI's ChatGPT extension for VS Code), Tokenrail starts `codex app-server` and asks it one question over JSON-RPC: `account/rateLimits/read`. The answer holds your plan's Codex 5-hour and weekly limits. It is read every 5 minutes (on a tray click, at most every 2), and no model turn is started. These are Codex limits: ChatGPT's chat message limits have no API, and Tokenrail never pretends to show them.
+3. **API spend.** For each provider you add an Admin key for, Tokenrail reads that organization's cost and token usage for this month (or today) every 15 minutes, with read-only `GET` requests:
+
+   | Provider | Host | Requests |
+   | --- | --- | --- |
+   | Anthropic API | `api.anthropic.com` | `GET /v1/organizations/analytics/cost`, `GET /v1/organizations/analytics/usage` |
+   | OpenAI API | `api.openai.com` | `GET /v1/organization/costs`, `GET /v1/organization/usage/completions` |
+
+   **These are the only hosts Tokenrail itself ever calls**, and only after you have stored that provider's key. With no key stored, it makes no network calls at all.
+4. Each limit gets a ring arc and a colour: calm under 60%, amber from 60 to 85%, red above 85%. The Claude plan's ring has one arc per limit (up to three); its number is the highest one. An API ring shows the share of your budget spent, and its card shows spent, left and tokens, with an optional ringgit amount at a fixed rate you set.
+5. Optional Windows notifications fire at 80% and 95% (you can change both): once per limit per reset for the plans, and once per budget period for API spend.
+6. If a read fails, Tokenrail says so: plan limits stay **dimmed** for up to 10 minutes and spend for up to 2 hours, then the ring shows `--` with a short reason and what to do about it. It never shows a made-up number.
 
 ## Download and install
 
-Requires **Windows 11** (Windows 10 1903 or later works, without the acrylic effect) and **[Claude Code](https://docs.claude.com/en/docs/claude-code) installed and signed in** with a Claude subscription.
+Requires **Windows 11** (Windows 10 1903 or later works). Each source is optional:
 
-1. Open the [latest release](https://github.com/MrSinux/ClaudeUsageMeter/releases/latest) and download **`ClaudeUsageMeter.exe`** (self-contained, no .NET needed). If you already have the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0), the much smaller `ClaudeUsageMeter-framework-dependent.zip` does the same job.
-2. Put it anywhere you like, for example `%LOCALAPPDATA%\Programs\ClaudeUsageMeter\`, and run it. There is no installer.
+- **Claude plan:** [Claude Code](https://docs.claude.com/en/docs/claude-code) installed and signed in with a Claude subscription. The CLI on your `PATH` works, and so does the copy bundled with the Claude Code extension for VS Code, Cursor or Windsurf.
+- **ChatGPT plan:** the Codex CLI, or OpenAI's ChatGPT extension for VS Code (which bundles it), signed in with a ChatGPT plan.
+- **API spend:** an Admin key for each provider (see step 6).
+
+1. Open the [latest release](https://github.com/MrSinux/Tokenrail/releases/latest) and download **`Tokenrail.exe`** (self-contained, no .NET needed). If you already have the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0), the much smaller `Tokenrail-framework-dependent.zip` does the same job.
+2. Put it anywhere you like, for example `%LOCALAPPDATA%\Programs\Tokenrail\`, and run it. There is no installer.
 3. **Windows SmartScreen will probably warn you**, because the exe is not code-signed: "Windows protected your PC". Choose **More info**, then **Run anyway**. Only do this if you downloaded it from this repository's Releases page. You can check the download against the SHA-256 listed in the release notes:
 
    ```powershell
-   Get-FileHash .\ClaudeUsageMeter.exe -Algorithm SHA256
+   Get-FileHash .\Tokenrail.exe -Algorithm SHA256
    ```
 
-4. Windows 11 puts new tray icons in the overflow menu (^). To keep the ring visible, open **Settings > Personalization > Taskbar > Other system tray icons** and turn on **Claude Usage Meter**, or drag the icon onto the taskbar.
-5. Optional: right-click the ring or the strip and choose **Start with Windows**. This adds a per-user entry (`HKCU\...\Run`), so no admin rights are needed. If you later move the exe or replace it with a newer copy somewhere else, the entry follows it the next time you start it.
+4. A slim tab appears on the right edge of your main display. Point at it and the pill slides out. Windows 11 puts new tray icons in the overflow menu (^); to keep Tokenrail's ring in view, open **Settings > Personalization > Taskbar > Other system tray icons** and turn on **Tokenrail**.
+5. Optional: open Settings (the gear at the bottom of the pill) and turn on **Start with Windows**. This adds a per-user entry (`HKCU\...\Run`), so no admin rights are needed. If you later move the exe or replace it with a newer copy somewhere else, the entry follows it the next time you start it.
+6. Optional, for API spend: create an **Admin key** (Anthropic: Claude Console > Settings > Admin keys, which needs an organization; OpenAI: Platform > Settings > Organization > Admin keys). In Tokenrail, open the gear > **Token costs**, paste the key, set a monthly budget and choose **Save changes**.
 
-The meter finds the CLI by itself: on your `PATH`, in the usual install folders (`~\.local\bin`, npm, pnpm, scoop) or bundled inside the Claude Code extension for VS Code, Cursor or Windsurf. You can also set the path in Settings.
+> [!WARNING]
+> **Admin keys are not read-only.** Neither provider offers a read-only key for these reports: anyone who has an Admin key can manage your organization. Tokenrail only reads with it, keeps it in Windows Credential Manager and never shows it back, but treat it like a password. You can give the key an expiry date when you create it, and remove it from Tokenrail at any time.
 
-**Uninstall:** turn off Start with Windows, choose **Quit**, delete the exe, and optionally delete `%APPDATA%\ClaudeUsageMeter` (settings) and `%LOCALAPPDATA%\ClaudeUsageMeter` (an empty working folder for the CLI).
+**Coming from Claude Usage Meter 1.x?** Quit it and start Tokenrail. Your settings are imported once (1.x's own file is left untouched), and the first plain start moves 1.x's Start with Windows entry over to Tokenrail, so only one of them starts.
+
+**Uninstall:** turn off Start with Windows, remove your keys (Token costs > Remove), choose **Quit** from the tray menu and delete the exe. Optionally delete `%APPDATA%\Tokenrail` (settings) and `%LOCALAPPDATA%\Tokenrail` (empty working folders for the two CLIs).
 
 ## See it in motion
 
 <p align="center">
-  <img src="docs/meter-in-motion.gif" width="594" alt="Animated: the popup above the taskbar strip, with made-up demo numbers. The bars ease from 34% to 46% session use; then one read comes back without the limits, so the numbers dim and an amber line says the meter couldn't refresh and will try again; the next read brings fresh numbers back, the weekly block turns red at 88%, and the session block drops to 12% after its reset. The strip on the taskbar follows each step.">
+  <img src="docs/sidebar-in-motion.gif" width="402" alt="Animated: a slim tab on the right edge of a blue desktop. The pointer touches it and a dark pill of four rings slides out. Hovering each ring grows a card out of the pill as one liquid shape: Claude plan (session 34%, week 67%, Fable 12%), ChatGPT plan (5-hour limit 41%, weekly 18%), Anthropic API ($14.60 spent, $5.40 left of $20) and OpenAI API ($4.20 spent, $15.80 left). The gear opens the settings panel, which flows out of the pill the same way; the Token costs tab is chosen, then the panel closes, the pointer leaves and the pill tucks back into the tab.">
 </p>
 
-The GIF was recorded from the real app running in its demo mode (`--demo-cycle`), which feeds made-up readings every 4 seconds instead of running the CLI. It shows the bars easing to new values, the colour changing as a limit gets close, the **dimmed fallback** when a read comes back incomplete, and the recovery on the next read.
+Recorded from the real app in its demo mode, which shows made-up numbers and never runs a CLI or calls an API. The frames are rendered by the app itself with a fixed animation clock (`--docs`), and [`tools/make-docs.py`](tools/make-docs.py) adds the desktop and the pointer.
 
 ## Screenshots
 
 | | |
 | --- | --- |
-| <img src="docs/screenshots/popup-dark.png" width="360" alt="The popup in dark mode with three blocks: current session 34% with a blue bar, current week for all models 67% in amber, current week for one model 12%, each with a reset countdown and the local reset time"> | <img src="docs/screenshots/popup-light.png" width="360" alt="The same popup in light mode"> |
-| **Popup, dark**: every block, countdowns, last updated | **Popup, light**: follows the Windows app theme |
-| <img src="docs/screenshots/popup-dimmed.png" width="360" alt="The popup with dimmed numbers and an amber note: Couldn't refresh. This read came back without the usage limits. Will try again at the next refresh."> | <img src="docs/screenshots/settings.png" width="360" alt="Settings window: display mode, blocks on the strip, refresh interval, usage alerts at 80% and 95%, Claude Code CLI path, start with Windows"> |
-| **Dimmed fallback**: the last good numbers, clearly marked | **Settings**: applied as you change them |
-| <img src="docs/screenshots/strip.png" alt="The taskbar strip: Session 34%, Week 67% in amber, Fable 12%, each with a slim bar"><br><img src="docs/screenshots/strip-red.png" alt="The taskbar strip with the weekly block at 88% in red"> | <img src="docs/screenshots/about.png" width="360" alt="About window with the version, a note that the app reads usage only through the Claude Code CLI, the not-affiliated notice and a Check for a new version button"> |
-| **Taskbar strip**: calm, amber and red | **About**: version and the unofficial notice |
+| <img src="docs/screenshots/claude-plan.png" width="360" alt="The Claude plan card: session 34% (resets in 2h 14m), week 67% in amber (resets in 3d 5h), Fable 12% (resets in 3d 5h), updated just now. The pill beside it shows four rings."> | <img src="docs/screenshots/chatgpt-plan.png" width="360" alt="The ChatGPT plan card, labelled Plus, Codex limits: 5-hour limit 41% (resets in 3h 12m), weekly limit 18% (resets in 4d 9h)."> |
+| **Claude plan**: every limit `/usage` reports, with live countdowns | **ChatGPT plan**: the plan's Codex limits, labelled as such |
+| <img src="docs/screenshots/anthropic-api.png" width="360" alt="The Anthropic API card for this month: $14.60 spent, $5.40 left, an amber bar at 73%, 1.42M tokens, budget $20.00, updated just now, data as of a time 38 minutes earlier."> | <img src="docs/screenshots/openai-api.png" width="360" alt="The OpenAI API card for this month: $4.20 spent, $15.80 left, a purple bar at 21%, 386k tokens, budget $20.00."> |
+| **Anthropic API**: spent, left, tokens, and how fresh the report is | **OpenAI API**: the same, against its own budget |
+| <img src="docs/screenshots/settings-sidebar.png" width="360" alt="The settings panel, Sidebar tab: edge left or right, screen, tuck into a slim tab, ChatGPT plan ring, check Claude plan every 2 min, usage alerts at 80% and 95%, start with Windows, Claude Code and Codex found, Save changes."> | <img src="docs/screenshots/settings-token-costs.png" width="360" alt="The settings panel, Token costs tab: an amber warning that Admin keys are not read-only, a saved key and a $20 monthly budget for each of Anthropic API and OpenAI API, count spend for this month or today, and an optional ringgit rate."> |
+| **Settings, Sidebar**: edge, screen, tuck, refresh, alerts, paths | **Settings, Token costs**: keys, budgets, period, ringgit |
+| <img src="docs/screenshots/key-rejected.png" width="360" alt="The Anthropic API card in a problem state: Key rejected. Anthropic rejected the key. Check it in Settings. A Change key button. The ring shows -- instead of a number."> | <img src="docs/screenshots/settings-checks.png" width="360" alt="The Token costs tab with two errors under their fields: That's a regular API key. Spend needs an Admin key, which starts with sk-ant-admin. And under a budget of lots: Type a number, like 20 or 20.50."> |
+| **Honest states**: `--` with the reason and a way to fix it | **Checks before saving**: the wrong kind of key never gets stored |
+| <img src="docs/screenshots/tucked.png" width="80" alt="Tucked: a slim tab on the screen edge with one coloured dot per ring."> &nbsp; <img src="docs/screenshots/pill.png" width="80" alt="Out: the pill of four rings with their numbers and the gear."> | <img src="docs/screenshots/tray-icons.png" width="360" alt="Every state of the tray ring at 16, 20, 24 and 32 pixels on a dark and a light taskbar: 8%, 42%, 74% in amber, 91% and 100% in red, a dimmed 74%, an exclamation mark for a problem and a dash for no data."> |
+| **Tucked and out**: a tab with one dot per ring, then the pill | **Tray ring**: the Claude session at real tray sizes (`--icon-sheet`) |
 
-<p align="center">
-  <img src="docs/screenshots/tray-icons.png" width="480" alt="Every state of the tray ring at 16, 20, 24 and 32 pixels on a dark and a light taskbar: 8%, 42%, 74% in amber, 91% and 100% in red, a dimmed 74%, an exclamation mark for a problem and a dash for no data">
-  <br><sub>The tray ring at real tray sizes, rendered by the app's own <code>TrayIconRenderer</code> (<code>--icon-sheet</code>).</sub>
-</p>
-
-All screenshots use the app's demo mode with made-up numbers.
+All screenshots come from the app's demo mode with made-up numbers and keys.
 
 ## Features
 
-**At a glance**
-- Every usage block that `claude /usage` reports: the current session, the current week for all models, and per-model weekly limits.
-- % used, a colour by level (calm, amber 60 to 85%, red above 85%) and a live countdown ("resets in 2h 14m") with the local reset time.
-- "Updated just now" / "Updated 3m ago", and a refresh button.
+**The sidebar**
+- A dark pill of rings on the left or right edge of any display. It tucks into a slim tab with one coloured dot per ring and slides out when you point at the edge.
+- Hover a ring and its card grows out of the pill as **one liquid shape**; move to the next ring and the card flows along. Click a ring, or the card's pin, to keep the card open.
+- Drag the pill along the edge to where you want it; it remembers the spot. It stays on top, and steps aside for full-screen apps.
+- The gear grows the settings panel out of the pill the same way. Right-click the pill or the tray icon for the menu.
+- Every movement is a damped spring, so it can be interrupted at any point and never jumps. With Windows animation effects turned off, it moves straight to the end.
 
-**Three ways to show it**
-- **Tray ring** with the session % drawn inside, sharp at every DPI, light and dark taskbar aware.
-- **Popup** in the corner by the clock, Windows 11 style: acrylic, rounded corners, a short slide-in, bars that ease to new values (and respect "Animation effects: off").
-- **Taskbar strip** with compact bars on the empty part of the taskbar. Drag it along the taskbar and it remembers its spot per monitor. It stays above the taskbar, hides for full-screen apps, follows DPI changes and moves between monitors.
-- Pick **Tray popup**, **Taskbar strip** or **Both** from the right-click menu.
+**At a glance**
+- Claude plan: every limit that `claude /usage` reports (session, week for all models, per-model weeks) with % used and a live countdown.
+- ChatGPT plan: the Codex 5-hour and weekly limits, with the plan name.
+- API spend: spent, left of your budget, tokens, and "data as of" when a provider's report runs behind. This month or today, in dollars, with an optional ringgit amount.
+- "Updated just now" / "Updated 3 min ago", and a refresh button on every card.
 
 **Honest states**
-- Fresh numbers, dimmed numbers after a failed refresh (up to 10 minutes), or `--` with a reason: Claude Code not found, signed out, offline, or output it couldn't read.
-- A **Sign in again** banner when the CLI warns that the sign-in is about to end, with a button that opens `claude auth login` using the CLI the meter found.
+- Fresh numbers, dimmed numbers after a failed refresh, or `--` with a reason: Claude Code or Codex not found, signed out, offline, a key rejected or without access to the reports, or output that couldn't be read.
+- The fix is one click away: **Sign in** (opens `claude auth login` with the CLI Tokenrail found), **Open settings**, **Change key** (opens Token costs) or **Try again**.
 
 **Alerts**
-- Windows notifications at two thresholds (80% and 95% by default), once per block per reset, remembered across restarts. Notifications follow Focus and Do Not Disturb.
+- Windows notifications at two thresholds (80% and 95% by default): once per limit per reset for the plans, once per budget period for spend, remembered across restarts. They follow Focus and Do Not Disturb.
 
 **Light on the machine**
-- About 44 MB of private memory and about 0.2% of one CPU core while idle (measured with the self-contained exe on Windows 11).
-- Only one CLI run at a time, with a 45 s timeout and process-tree kill.
+- About 50 MB of private memory and near-zero CPU while idle (measured with the self-contained exe on Windows 11).
+- The liquid shape is drawn only while something moves, and only the part that changed.
+- One read per source at a time, with timeouts (45 s for Claude Code, 25 s for Codex); a CLI that runs over is ended with its whole process tree.
 
 **Privacy**
-- No telemetry, analytics or network calls of its own, and no auto-updater. "Check for a new version" only opens the Releases page.
-- Never reads `~/.claude/.credentials.json` or any token, never calls Anthropic's API, console or OAuth endpoints, and never sends a message to a model.
+- Network: only the read-only `GET` requests listed above, only to `api.anthropic.com` and `api.openai.com`, and only for a provider whose key you stored. No telemetry or analytics, and no auto-updater: "Check for a new version" only opens the Releases page.
+- Keys live only in Windows Credential Manager (`Tokenrail:anthropic-admin-key`, `Tokenrail:openai-admin-key`), never in the settings file. The app never shows a stored key back, and error messages never contain one.
+- Never reads `~/.claude/.credentials.json`, Codex's `auth.json` or any other token, never uses OAuth, cookies or claude.ai, and never sends a message to a model. The two CLIs use their own sign-ins.
 
 ## Tech stack
 
@@ -115,187 +135,228 @@ All screenshots use the app's demo mode with made-up numbers.
 | --- | --- | --- |
 | Runtime | [.NET](https://dotnet.microsoft.com) (`net8.0-windows` app, `net8.0` core library) | 8.0, built with SDK 8.0.428 |
 | UI | WPF (Windows Presentation Foundation), XAML, C# 12 | .NET 8 |
+| Liquid shape | Signed distance fields (rounded boxes and the screen edge, joined with a rounded union) drawn on the CPU into a `WriteableBitmap`, with antialiasing, a rim light and a soft shadow | Own code |
+| Motion | Damped springs on one frame loop that runs only while something moves | Own code |
+| Window | Transparent, topmost, non-activating tool window; clicks pass through everywhere but the shape | Windows API |
 | Tray icon | Own `Shell_NotifyIcon` (v4) wrapper over P/Invoke, no WinForms | Windows API |
-| Window effects | DWM: acrylic backdrop, rounded corners, caption colour (`DwmSetWindowAttribute`) | Windows 11 22H2+ |
-| Taskbar strip | Topmost tool window, `SetWinEventHook` (foreground), AppBar notifications (`SHAppBarMessage`) | Windows API |
 | Notifications | Tray balloon (`NIF_INFO`), shown by Windows 11 as a native toast | Windows API |
+| Key storage | Windows Credential Manager, generic credentials (`CredWrite`, `CredRead`) | Windows API |
+| Plan sources | [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI (`claude -p /usage`), Codex CLI (`codex app-server`, JSON-RPC over stdio) | Claude Code 2.1.x, Codex 0.178 |
+| Spend sources | Anthropic Admin API (usage and cost analytics), OpenAI Admin API (costs, usage) | `HttpClient`, GET only |
+| Provider logos | [Lobe Icons](https://github.com/lobehub/lobe-icons) (`@lobehub/icons-static-svg`), drawn from their SVG paths | 1.107.0, MIT |
 | Settings | `System.Text.Json` file in `%APPDATA%` | .NET 8 |
-| Data source | [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI, `claude -p /usage` | Tested with 2.1.319 to 2.1.322 |
 | Tests | [xUnit](https://xunit.net), Microsoft.NET.Test.Sdk | 2.5.3, 17.8.0 |
+| Docs pictures | The app's own renderer (`--docs`), [Pillow](https://python-pillow.org) and NumPy | Python 3 |
 | Packaging | `dotnet publish`: self-contained single file (win-x64), and framework-dependent | .NET 8 |
-| CI | GitHub Actions on `windows-latest`: build and test | n/a |
+| CI | GitHub Actions: build and test on `windows-latest`, and a [gitleaks](https://github.com/gitleaks/gitleaks) scan of every commit | gitleaks 8.30.1 |
 
 ## Architecture
 
-The meter has no server and no network code of its own. Everything it knows comes from the text the Claude Code CLI prints.
+Tokenrail has no server. Plan limits come from two local command-line tools; spend comes from two read-only reports, and only when you have stored a key.
 
 ```mermaid
 flowchart LR
-    subgraph app["Claude Usage Meter (WPF, one process)"]
-        timer["Refresh timer<br/>2 min default · popup open · wake"]
-        service["UsageService<br/>single-flight · stale policy"]
-        reader["UsageReader<br/>locate · run · classify"]
-        parser["UsageParser +<br/>ResetTimeParser"]
-        ui["Tray ring · Popup · Taskbar strip"]
+    subgraph app["Tokenrail (WPF, one process)"]
+        plans["UsageService x2<br/>Claude 2 min · Codex 5 min<br/>tray click · wake"]
+        spend["SpendService x2<br/>15 min · this month or today"]
+        rail["RailViewModel<br/>rings · cards · budgets"]
+        side["Sidebar<br/>liquid shape · springs"]
         alerts["AlertService<br/>80% / 95%"]
+        creds[("Credential Manager<br/>Admin keys")]
     end
-    locator["CliLocator<br/>Settings path · PATH · install folders ·<br/>VS Code / Cursor / Windsurf extension"]
-    cli["claude.exe<br/>-p /usage --safe-mode<br/>clean environment"]
-    claude[("Your Claude plan<br/>(the CLI's own sign-in)")]
+    claude["claude.exe<br/>-p /usage --safe-mode<br/>clean environment"]
+    codex["codex app-server<br/>account/rateLimits/read"]
+    anth["api.anthropic.com<br/>GET analytics/cost, usage"]
+    oai["api.openai.com<br/>GET organization/costs, usage"]
     toast["Windows notification"]
 
-    timer --> service --> reader
-    reader --> locator
-    reader -- "child process, 45 s timeout" --> cli
-    cli -- "signed-in request<br/>made by the CLI" --> claude
-    cli -- "usage panel (text)" --> reader
-    reader --> parser
-    parser -- "blocks: label · % · reset" --> service
-    service -- "DisplayState" --> ui
-    service --> alerts --> toast
+    plans -- "child process, 45 s timeout" --> claude
+    plans -- "child process, 25 s timeout" --> codex
+    claude -- "usage panel (text)" --> plans
+    codex -- "rate limits (JSON)" --> plans
+    creds -.->|"key, only when stored"| spend
+    spend -- "HTTPS GET" --> anth
+    spend -- "HTTPS GET" --> oai
+    anth -- "cost · tokens" --> spend
+    oai -- "cost · tokens" --> spend
+    plans --> rail
+    spend --> rail
+    rail --> side
+    plans --> alerts
+    spend --> alerts
+    alerts --> toast
 ```
 
-One refresh, including the quiet retry when the CLI prints its panel without the limit lines:
+One spend read, and what happens when the key is missing or turned down:
 
 ```mermaid
 sequenceDiagram
-    participant T as Timer / popup
-    participant S as UsageService
-    participant R as UsageReader
-    participant C as claude.exe
+    participant T as Timer / tray click
+    participant S as SpendService
+    participant K as Credential Manager
+    participant A as api.anthropic.com
 
     T->>S: RefreshAsync()
-    alt a refresh is already running
-        S-->>T: share the run in progress
+    alt a read is already running
+        S-->>T: share the read in progress
     else
-        S->>R: ReadAsync()
-        R->>R: find the CLI (configured path, PATH, install folders)
-        R->>C: -p /usage --output-format text --no-session-persistence --safe-mode
-        C-->>R: stdout + stderr (or timeout after 45 s)
-        R->>R: parse blocks and classify
-        opt panel printed without its limit lines
-            R->>R: wait 3 s
-            R->>C: run once more
-            C-->>R: stdout + stderr
+        S->>K: read Tokenrail:anthropic-admin-key
+        alt no key stored
+            K-->>S: nothing
+            S-->>T: NoKey (no request is made, the ring stays hidden)
+        else
+            K-->>S: key
+            S->>A: GET /v1/organizations/analytics/cost (this month)
+            A-->>S: cost in cents, or 401 / 403 / 429 / error
+            opt the cost was read
+                S->>A: GET /v1/organizations/analytics/usage
+                A-->>S: token totals (if this fails, spend shows without tokens)
+            end
+            S->>S: classify (Ok · Unauthorized · Forbidden · RateLimited · Offline · Timeout · FormatChanged)
+            S-->>T: SpendState for the ring and the card
         end
-        R-->>S: snapshot (Ok · Incomplete · Timeout · Offline · LoggedOut · CliNotFound · FormatChanged)
-        S->>S: apply the stale policy
-        S-->>T: DisplayState for the ring, popup and strip
     end
 ```
 
-What you see after each read:
+What a ring shows after each read:
 
 ```mermaid
 stateDiagram-v2
     direction LR
-    state "Fresh: numbers, bars, countdowns" as Fresh
+    state "Fresh: numbers, arcs, countdowns" as Fresh
     state "Dimmed: last good numbers, Couldn't refresh" as Dimmed
     state "No data: -- with a reason and an action" as NoData
-    [*] --> Fresh: blocks read
-    Fresh --> Dimmed: timeout, offline, error, panel without limits
-    Dimmed --> Fresh: blocks read
-    Dimmed --> NoData: still failing after 10 min
-    Fresh --> NoData: signed out, CLI not found, output not recognised
-    Dimmed --> NoData: signed out, CLI not found
-    NoData --> Fresh: blocks read
+    [*] --> Fresh: read ok
+    Fresh --> Dimmed: timeout, offline, slowed down, error
+    Dimmed --> Fresh: read ok
+    Dimmed --> NoData: still failing (10 min for plans, 2 h for spend)
+    Fresh --> NoData: signed out, CLI not found, key rejected or removed
+    Dimmed --> NoData: signed out, key rejected
+    NoData --> Fresh: read ok
 ```
 
-Signed out and CLI not found clear the numbers at once: the meter never shows numbers it can't vouch for.
+Signed out, a missing CLI and a rejected key clear the numbers at once: Tokenrail never shows numbers it can't vouch for.
 
-**Keeping polls out of your Claude Code sessions.** A process started from inside a running Claude Code session (in VS Code, a terminal or Remote Control) inherits that session's identity and IPC handles through environment variables. The meter therefore starts the CLI with a clean environment: it drops every `CLAUDE*`, `ANTHROPIC_*`, `VSCODE_*`, `MCP_*`, `ELECTRON_*` and `TERM_PROGRAM*` variable unless you set it yourself in your Windows environment, so settings like `CLAUDE_CONFIG_DIR` still apply. It also adds `--safe-mode`, so a poll never runs your hooks, never connects your MCP servers or plugins, and doesn't load `CLAUDE.md`. A poll can't attach to, or disturb, a session that is mid-turn. [`IsolationTests`](tests/ClaudeUsageMeter.Tests/IsolationTests.cs) checks this with a stand-in `claude.cmd`.
+**Keeping polls out of your Claude Code sessions.** A process started from inside a running Claude Code session (in VS Code, a terminal or Remote Control) inherits that session's identity and IPC handles through environment variables. Tokenrail therefore starts both CLIs with a clean environment: it drops every `CLAUDE*`, `ANTHROPIC_*`, `VSCODE_*`, `MCP_*`, `ELECTRON_*` and `TERM_PROGRAM*` variable unless you set it yourself in your Windows environment, so settings like `CLAUDE_CONFIG_DIR` still apply. It also adds `--safe-mode` for Claude Code (dropped automatically for a CLI that doesn't know it), so a poll never runs your hooks, never connects your MCP servers or plugins, and doesn't load `CLAUDE.md`. [`IsolationTests`](tests/Tokenrail.Tests/IsolationTests.cs) checks this with a stand-in `claude.cmd`.
 
 ## Configuration
 
-Everything is in **Settings** (right-click the ring or the strip). Changes apply immediately and are saved to `%APPDATA%\ClaudeUsageMeter\settings.json`:
+Everything is in the settings panel (the gear, or **Settings** in the menu). Nothing changes until you choose **Save changes**; Esc or the X closes without saving. Settings are kept in `%APPDATA%\Tokenrail\settings.json`; keys never are.
+
+**Sidebar tab**
 
 | Setting | Default | Notes |
 | --- | --- | --- |
-| Show the meter as | Both | Tray icon and popup, taskbar strip, or both. |
-| Blocks on the strip | All | New blocks appear automatically. |
-| Refresh every | 2 min | 1 to 15 minutes. Opening the popup also refreshes, at most every 30 s. |
-| Usage alerts | On, 80% and 95% | Two thresholds, once per block per reset. |
-| Claude Code CLI | Detected | Leave empty to detect automatically, or browse to `claude.exe` / `claude.cmd`. |
+| Edge | Right | Left or right edge of the screen. |
+| Screen | Main display | Shown when there is more than one display. |
+| Tuck into a slim tab | On | Off keeps the pill out all the time. |
+| ChatGPT plan ring | On | Shows only when Codex is found; the panel says when it isn't. |
+| Check Claude plan every | 2 min | 1, 2, 3, 5, 10 or 15 minutes. Codex is checked at most every 5 minutes, spend every 15. |
+| Usage alerts | On, 80% and 95% | Two thresholds, 50 to 100%. |
 | Start with Windows | Off | Per-user Run entry, no admin rights. Follows the exe if you move or update it. |
+| Claude Code, Codex | Found automatically | **Change** to pick `claude.exe` / `codex.exe` (or a `.cmd`), **Auto** to go back to detection. |
+
+**Token costs tab**
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| Anthropic API key | None | An Admin key (`sk-ant-admin...`). Other kinds of key are refused with a reason. Saved to Credential Manager. |
+| OpenAI API key | None | An Admin key (`sk-admin-...`). Same rules. |
+| Budget | None | Per provider, in dollars. Without a budget the card shows what was spent and no share. |
+| Count spend for | This month | Or today, both from local midnight. |
+| Also show ringgit | Off | A fixed rate (RM per $1) that you type in; it is never fetched. |
 
 Command-line switches, mainly for development and documentation:
 
 | Switch | What it does |
 | --- | --- |
-| `--popup` | Open the popup as soon as the first read is in. |
-| `--light`, `--dark` | Force the light or dark theme. |
-| `--settings`, `--about` | Open that window at start. |
-| `--demo` | Made-up numbers; the CLI is never run and no alerts fire. |
-| `--demo-cycle` | Like `--demo`, with a new made-up reading every 4 s, including an incomplete one (used for the GIF). |
+| `--demo` | Made-up numbers for every ring; no CLI is run, no API is called and no alerts fire. |
+| `--demo-cycle` | Like `--demo`, with a new made-up Claude reading every 4 s. |
+| `--settings`, `--token-costs`, `--about` | Open that panel, tab or window at start. |
+| `--light`, `--dark` | Force the light or dark app theme. |
 | `--test-alert` | Show a sample notification. |
+| `--docs <folder>` | Render the README's stills and motion frames (demo data, a fixed animation clock, nothing captured from the screen), then exit. |
+| `--snap-settings <folder>` | Render the settings panel's states to PNGs, then exit. |
 | `--icon-sheet <file.png>` | Render every tray ring state to a PNG and exit. |
 | `--ring-png <file.png> <size> <percent> <dark\|light>` | Render one tray ring and exit. |
-| `--gpu` | Use hardware rendering (software rendering is the default because it saves about 30 MB). |
+| `--gpu` | Use hardware rendering (software rendering is the default because it saves memory). |
 
 ## Build from source
 
 Requires Windows and the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
 
 ```powershell
-git clone https://github.com/MrSinux/ClaudeUsageMeter.git
-cd ClaudeUsageMeter
-dotnet test                                   # parser, reset times, alerts, CLI isolation (no real CLI needed)
-dotnet run --project src/ClaudeUsageMeter -- --demo --popup
+git clone https://github.com/MrSinux/Tokenrail.git
+cd Tokenrail
+dotnet test                                   # parsers, both APIs and Codex on saved fixtures, alerts, keys, CLI isolation
+dotnet run --project src/Tokenrail -- --demo
 
-# Optional: one real /usage read through your own Claude Code (costs no usage)
-$env:USAGE_METER_LIVE = "1"; dotnet test --filter LiveTests
+# Optional: real reads through your own Claude Code and Codex (no model turn, no API calls)
+$env:TOKENRAIL_LIVE = "1"; dotnet test --filter LiveTests
 
 # Release builds
-dotnet publish src/ClaudeUsageMeter -c Release -r win-x64 --self-contained true `
+dotnet publish src/Tokenrail -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o publish/self-contained
-dotnet publish src/ClaudeUsageMeter -c Release -r win-x64 --self-contained false `
+dotnet publish src/Tokenrail -c Release -r win-x64 --self-contained false `
   -p:PublishSingleFile=true -p:DebugType=none -o publish/framework-dependent
+
+# The README pictures (Pillow and NumPy)
+dotnet run --project src/Tokenrail -- --docs "$env:TEMP\tokenrail-docs"
+python tools/make-docs.py "$env:TEMP\tokenrail-docs"
 ```
 
-Don't add `EnableCompressionInSingleFile`: the exe gets smaller, but every assembly is then unpacked into private memory (about 100 MB instead of 44 MB).
+Don't add `EnableCompressionInSingleFile`: the exe gets smaller, but every assembly is then unpacked into private memory, which roughly doubles the RAM.
 
 ## Project structure
 
 ```text
 .
-├── ClaudeUsageMeter.sln
+├── Tokenrail.sln
 ├── src/
-│   ├── ClaudeUsageMeter.Core/         # net8.0, no UI
+│   ├── Tokenrail.Core/                # net8.0, no UI
 │   │   ├── CliLocator.cs              # Finds claude.exe: settings, PATH, install folders, editor extensions
 │   │   ├── ClaudeCli.cs               # Runs the one /usage command (timeout, tree kill, --safe-mode fallback)
-│   │   ├── ChildEnvironment.cs        # Clean environment for the child process
+│   │   ├── ChildEnvironment.cs        # Clean environment for both CLIs
 │   │   ├── UsageReader.cs             # Locate, run, retry once, classify into a snapshot
 │   │   ├── UsageParser.cs             # Generic "<label>: <n>% used · resets <when>" parser
 │   │   ├── ResetTimeParser.cs         # "Nov 12, 1am (Europe/Berlin)", "9pm", "in 2h 14m", IANA zones
-│   │   ├── Countdown.cs               # "resets in 2h 14m"
-│   │   ├── Alerts.cs                  # Once-per-block-per-reset thresholds
-│   │   └── Models.cs                  # UsageBlock, UsageSnapshot, UsageStatus, levels
-│   └── ClaudeUsageMeter/              # net8.0-windows, WPF
-│       ├── App.xaml(.cs)              # Startup, single instance, tray, menu, alerts, switches
-│       ├── Native/                    # Win32 P/Invoke, tray icon, DWM effects, taskbar geometry
-│       ├── Services/                  # UsageService (polling, stale policy), settings, theme, startup, sign-in
-│       ├── Rendering/                 # Tray ring renderer
-│       ├── ViewModels/                # MeterViewModel
-│       ├── Views/                     # Popup, taskbar strip, settings, about, animated bar
-│       ├── Themes/                    # Light and dark colours, control styles
+│   │   ├── Codex/                     # Codex locator, the app-server exchange, rate limits as plan limits
+│   │   ├── Spend/                     # Anthropic and OpenAI spend sources, periods, honest error reasons
+│   │   ├── Secrets/                   # Credential Manager store, Admin key checks
+│   │   ├── Alerts.cs                  # Once-per-limit-per-reset thresholds and alert text, for every provider
+│   │   ├── AmountInput.cs             # "20", "$20.50", "RM 4.70", "1,000"
+│   │   ├── AutostartEntry.cs          # Start with Windows rules, and the move from 1.x's entry
+│   │   ├── SvgPath.cs                 # SVG path data to WPF geometry (provider logos)
+│   │   └── Models.cs, Countdown.cs    # Limits, snapshots, levels, "resets in 2h 14m"
+│   └── Tokenrail/                     # net8.0-windows, WPF
+│       ├── App.xaml(.cs)              # Startup, single instance, tray, menu, sources, alerts, switches
+│       ├── Views/                     # SidebarWindow (+ .Snap, .Docs), SettingsPanel, RingControl, About
+│       ├── Rendering/                 # LiquidSurface (the shape), Motion (springs), ProviderLogos, tray ring
+│       ├── ViewModels/                # RailViewModel (rings and cards), MeterViewModel (plan limits)
+│       ├── Services/                  # UsageService, SpendService, settings, theme, startup, sign-in
+│       ├── Native/                    # Win32 P/Invoke, tray icon, window styles
+│       ├── Themes/                    # Colours and control styles
 │       └── Assets/                    # App icon (the teal ring)
-├── tests/ClaudeUsageMeter.Tests/      # xUnit; fixtures are made-up /usage output
-├── tools/make-icon.ps1                # Renders the app icon
-├── docs/                              # Hero, GIF, screenshots
-├── .github/workflows/ci.yml           # Build and test on Windows
+├── tests/Tokenrail.Tests/             # xUnit; fixtures are made-up CLI and API output
+├── tools/
+│   ├── make-docs.py                   # Builds the hero, GIF, screenshots and social preview from --docs
+│   └── make-icon.ps1                  # Renders the app icon
+├── docs/                              # Hero, GIF, screenshots, social preview
+├── .github/workflows/ci.yml           # Build and test on Windows, secret scan of the full history
 ├── DECISIONS.md                       # Why it is built the way it is
 └── LICENSE
 ```
 
 ## Limitations
 
-- **It depends on the text of `claude /usage`.** The parser is generic, but if a future CLI prints usage in a very different shape, the meter shows "Couldn't read usage" with the first line the CLI printed, until it is updated.
-- **Windows only**, and Windows 11 for the full look. The taskbar strip doesn't support vertical taskbars; the tray ring is used instead.
-- **The strip belongs on empty taskbar space.** On recent Windows 11 builds the taskbar's own app buttons draw above every other window, so a strip dragged onto app buttons sits underneath them.
-- **Taskbar auto-hide** is handled, but hasn't been verified on every Windows build.
+- **It depends on two CLIs.** The Claude parser is generic, but if a future `claude /usage` prints a very different shape, the ring shows "Couldn't read usage" until Tokenrail is updated. Codex's `app-server` is marked experimental by OpenAI and may change.
+- **The ChatGPT ring shows Codex limits**, not ChatGPT's chat message limits, which have no API.
+- **Spend needs Admin keys**, which are not read-only (see the warning above). Anthropic's Admin keys need a Console organization; an individual account can't create one.
+- **Spend runs behind.** Providers update these reports minutes to hours later; the Anthropic card says how old its data is.
+- **No Gemini yet.** Neither the Gemini app nor Gemini API keys have a usage or cost report that Tokenrail could read.
+- **Windows only**, and Windows 11 for the full look. **Not code-signed**, so SmartScreen warns on first run.
 - **New tray icons start in the overflow (^) menu**, a Windows rule an app can't change. See step 4 of the install.
-- **Not code-signed**, so SmartScreen warns on first run.
-- **Sign-in is Claude Code's.** If the CLI is signed out or its sign-in expires, the meter shows "Sign in again" and opens `claude auth login` for you; it can't sign in by itself.
+- **Sign-ins belong to Claude Code and Codex.** If one is signed out, its ring says so, and for Claude Code it opens `claude auth login` for you; Tokenrail can't sign in by itself.
 - Notifications follow Windows Focus and Do Not Disturb: while those are on, alerts go quietly to the notification centre.
 
 ## Decisions
@@ -306,7 +367,9 @@ The main design choices and their trade-offs are written up in [DECISIONS.md](DE
 
 Designed and built by **[Lohan Ramachandran](https://lohansinux.com)**.
 
-Claude and Claude Code are trademarks of Anthropic, PBC. This project is not affiliated with or endorsed by Anthropic. The app icon (a teal progress ring) and all artwork here are original.
+Provider logos are from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT). The marks belong to their owners: Claude and Anthropic to Anthropic, PBC; ChatGPT, Codex and OpenAI to OpenAI. Tokenrail is not affiliated with or endorsed by Anthropic, OpenAI or Google. The app icon (a teal progress ring) and the other artwork here are original.
+
+The sidebar's look was inspired by a concept animation by b.zehrfeldt.
 
 ## License
 

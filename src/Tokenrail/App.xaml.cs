@@ -33,6 +33,12 @@ public partial class App : Application
     /// <summary>--snap-settings &lt;folder&gt;: renders the settings panel's states to PNGs, invisibly, then quits.</summary>
     private static string? SnapFolder { get; set; }
 
+    /// <summary>--docs &lt;folder&gt;: records the README's pictures and motion, invisibly, then quits.</summary>
+    private static string? DocsFolder { get; set; }
+
+    /// <summary>A snapshot or docs run: demo data, default settings that are never saved, no tray icon.</summary>
+    private static bool Recording => SnapFolder is not null || DocsFolder is not null;
+
     public static new App Current => (App)Application.Current;
 
     public AppSettings Settings { get; private set; } = new();
@@ -67,9 +73,11 @@ public partial class App : Application
 
         var snapArg = Array.IndexOf(e.Args, "--snap-settings");
         if (snapArg >= 0 && snapArg + 1 < e.Args.Length) SnapFolder = e.Args[snapArg + 1];
+        var docsArg = Array.IndexOf(e.Args, "--docs");
+        if (docsArg >= 0 && docsArg + 1 < e.Args.Length) DocsFolder = e.Args[docsArg + 1];
 
-        // A snapshot run sits beside the real one: no single-instance check, no tray icon, demo data.
-        if (SnapFolder is null)
+        // A recording sits beside the real app: no single-instance check, no tray icon, demo data.
+        if (!Recording)
         {
             _instanceMutex = new Mutex(true, InstanceName, out var isFirst);
             if (!isFirst)
@@ -100,14 +108,26 @@ public partial class App : Application
         if (!e.Args.Contains("--gpu", StringComparer.OrdinalIgnoreCase))
             System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
 
-        Settings = SettingsStore.Load();
+        if (Recording)
+        {
+            // The defaults, not this PC's settings, and nothing is written back.
+            SettingsStore.ReadOnly = true;
+            Settings = new AppSettings();
+            Settings.Normalize();
+            foreach (var (id, budget) in DemoBudgets) Settings.Providers.Budgets[id] = budget;
+            Rendering.AnimationLoop.Manual = DocsFolder is not null;
+        }
+        else
+        {
+            Settings = SettingsStore.Load();
+        }
         if (e.Args.Contains("--light", StringComparer.OrdinalIgnoreCase)) Theme.Override = "light";
         if (e.Args.Contains("--dark", StringComparer.OrdinalIgnoreCase)) Theme.Override = "dark";
         Theme.Refresh(raise: false);
         Theme.Changed += RedrawTrayIcon;
 
         ViewModel = new MeterViewModel(Usage);
-        if (SnapFolder is null)
+        if (!Recording)
         {
             _tray = new TrayIcon();
             _tray.Click += () => ShowFromTray();
@@ -122,7 +142,7 @@ public partial class App : Application
         Usage.StateChanged += OnUsageChanged;
         Usage.Configure(Settings.CliPath, Settings.RefreshMinutes);
         IsDemo = e.Args.Contains("--demo", StringComparer.OrdinalIgnoreCase) || e.Args.Contains("--demo-cycle", StringComparer.OrdinalIgnoreCase)
-                 || SnapFolder is not null;
+                 || Recording;
         if (IsDemo) Usage.UseDemoData(cycle: e.Args.Contains("--demo-cycle", StringComparer.OrdinalIgnoreCase));
         // Demo mode never touches Credential Manager: made-up keys, kept in memory only.
         _secrets = IsDemo ? DemoSecrets() : new WindowsCredentialStore();
@@ -176,6 +196,17 @@ public partial class App : Application
                 finally { Quit(); }
             }, DispatcherPriority.ApplicationIdle);
         }
+        if (DocsFolder is { } docs && _sidebar is not null)
+        {
+            Dispatcher.BeginInvoke(async () =>
+            {
+                // One honest state for the README: the provider turns the Anthropic key down.
+                _sidebar.DocsKeyRejected = () => _anthropicSpend?.ShowForDocs(SpendErrors.FromResponse(
+                    _anthropicSpend.Source.DisplayName, System.Net.HttpStatusCode.Unauthorized, null, DateTimeOffset.Now));
+                try { await _sidebar.RunDocsAsync(docs); }
+                finally { Quit(); }
+            }, DispatcherPriority.ApplicationIdle);
+        }
         if (e.Args.Contains("--settings", StringComparer.OrdinalIgnoreCase)) Dispatcher.BeginInvoke(OpenSettings, DispatcherPriority.ApplicationIdle);
         if (e.Args.Contains("--token-costs", StringComparer.OrdinalIgnoreCase)) Dispatcher.BeginInvoke(OpenTokenCosts, DispatcherPriority.ApplicationIdle);
         if (e.Args.Contains("--about", StringComparer.OrdinalIgnoreCase)) Dispatcher.BeginInvoke(OpenAbout, DispatcherPriority.ApplicationIdle);
@@ -226,8 +257,8 @@ public partial class App : Application
         if (IsDemo)
         {
             var now = DateTimeOffset.Now;
-            _anthropicSpend.DemoReading = new SpendReading(2.44m, 1_420_000, now, now.AddMinutes(-38));
-            _openaiSpend.DemoReading = new SpendReading(0.84m, 386_000, now, null);
+            _anthropicSpend.DemoReading = new SpendReading(14.60m, 1_420_000, now, now.AddMinutes(-38));
+            _openaiSpend.DemoReading = new SpendReading(4.20m, 386_000, now, null);
         }
     }
 
@@ -268,7 +299,7 @@ public partial class App : Application
         catch (Exception) { return false; }
     }
 
-    private static readonly Dictionary<string, decimal> DemoBudgets = new() { ["anthropic-api"] = 3.33m, ["openai-api"] = 4.00m };
+    private static readonly Dictionary<string, decimal> DemoBudgets = new() { ["anthropic-api"] = 20m, ["openai-api"] = 20m };
 
     private decimal? BudgetFor(string id) =>
         Settings.Providers.BudgetFor(id) ?? (IsDemo && DemoBudgets.TryGetValue(id, out var b) ? b : null);
@@ -340,12 +371,12 @@ public partial class App : Application
         rail.SetCodex(_codexMeter);
         _rail = rail;
         UpdateSpendRings();
-        if (IsDemo) rail.AddDemoExtras();
 
         _sidebar = new SidebarWindow(rail, Settings);
-        if (SnapFolder is not null)
+        if (Recording)
         {
             _sidebar.SnapMode = true;
+            _sidebar.DocsMode = DocsFolder is not null;
             _sidebar.Opacity = 0;   // rendered to files only, never seen on screen
         }
         _sidebar.Show();
