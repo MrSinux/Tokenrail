@@ -156,29 +156,29 @@ Tokenrail has no server. Plan limits come from two local command-line tools; spe
 
 ```mermaid
 flowchart LR
+    subgraph pc["On your PC"]
+        claude["claude.exe -p /usage<br/>--safe-mode · clean environment"]
+        codex["codex app-server<br/>account/rateLimits/read"]
+        creds[("Credential Manager<br/>Admin keys")]
+    end
+    subgraph web["Only once you store a key"]
+        anth["api.anthropic.com<br/>GET analytics/cost, usage"]
+        oai["api.openai.com<br/>GET organization/costs, usage"]
+    end
     subgraph app["Tokenrail (WPF, one process)"]
-        plans["UsageService x2<br/>Claude 2 min · Codex 5 min<br/>tray click · wake"]
-        spend["SpendService x2<br/>15 min · this month or today"]
+        plans["UsageService x2<br/>Claude every 2 min · Codex every 5 min<br/>tray click · wake"]
+        spend["SpendService x2<br/>every 15 min · this month or today"]
         rail["RailViewModel<br/>rings · cards · budgets"]
         side["Sidebar<br/>liquid shape · springs"]
         alerts["AlertService<br/>80% / 95%"]
-        creds[("Credential Manager<br/>Admin keys")]
     end
-    claude["claude.exe<br/>-p /usage --safe-mode<br/>clean environment"]
-    codex["codex app-server<br/>account/rateLimits/read"]
-    anth["api.anthropic.com<br/>GET analytics/cost, usage"]
-    oai["api.openai.com<br/>GET organization/costs, usage"]
     toast["Windows notification"]
 
-    plans -- "child process, 45 s timeout" --> claude
-    plans -- "child process, 25 s timeout" --> codex
-    claude -- "usage panel (text)" --> plans
-    codex -- "rate limits (JSON)" --> plans
-    creds -.->|"key, only when stored"| spend
-    spend -- "HTTPS GET" --> anth
-    spend -- "HTTPS GET" --> oai
-    anth -- "cost · tokens" --> spend
-    oai -- "cost · tokens" --> spend
+    claude -- "child process, 45 s timeout:<br/>usage panel (text)" --> plans
+    codex -- "child process, 25 s timeout:<br/>rate limits (JSON)" --> plans
+    creds -. "key" .-> spend
+    anth -- "HTTPS GET: cost · tokens" --> spend
+    oai -- "HTTPS GET: cost · tokens" --> spend
     plans --> rail
     spend --> rail
     rail --> side
