@@ -94,6 +94,9 @@ public sealed class RailItem : Observable
     public string MoneyProblemReason { get => _problemReason; private set => Set(ref _problemReason, value); }
     /// <summary>"Updated 3 min ago" for API items.</summary>
     public string MoneyUpdatedText { get => _updated; private set => Set(ref _updated, value); }
+    private bool _keyProblem;
+    /// <summary>The provider turned the key down: the card offers to change it in Settings.</summary>
+    public bool HasKeyProblem { get => _keyProblem; private set => Set(ref _keyProblem, value); }
 
     /// <summary>Follow the plan limits a meter reads (Claude Code's /usage, Codex's rate limits).</summary>
     public void BindPlan(MeterViewModel meter, Func<string>? subtitle = null)
@@ -171,6 +174,7 @@ public sealed class RailItem : Observable
             {
                 SetMoneyProblem(period, ProblemTitle(s.Status), s.Reason ?? "");
             }
+            HasKeyProblem = s.Reading is null && s.Status is SpendStatus.Unauthorized or SpendStatus.Forbidden;
             var now = DateTimeOffset.Now;
             var asOf = s.Reading?.DataAsOf is { } d ? "  ·  data as of " + Formats.Time(d.ToLocalTime()) : "";
             MoneyUpdatedText = s.DataTime is { } t ? "Updated " + Formats.Ago(t, now) + (s.IsStale ? ". Couldn't refresh: " + s.Reason : asOf)

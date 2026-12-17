@@ -230,8 +230,10 @@ public class SpendTests
     {
         ISecretStore store = new MemorySecretStore();
         Assert.Null(store.Read(SecretNames.OpenAIAdminKey));
+        Assert.False(store.Exists(SecretNames.OpenAIAdminKey));
         store.Write(SecretNames.OpenAIAdminKey, "x");
         Assert.Equal("x", store.Read(SecretNames.OpenAIAdminKey));
+        Assert.True(store.Exists(SecretNames.OpenAIAdminKey));
         Assert.True(store.Delete(SecretNames.OpenAIAdminKey));
         Assert.False(store.Delete(SecretNames.OpenAIAdminKey));
     }
@@ -245,8 +247,10 @@ public class SpendTests
         try
         {
             Assert.Null(store.Read(name));
+            Assert.False(store.Exists(name));
             store.Write(name, "  sk-test-not-a-real-key  ");
             Assert.Equal("sk-test-not-a-real-key", store.Read(name));
+            Assert.True(store.Exists(name));
             store.Write(name, "sk-test-replaced");
             Assert.Equal("sk-test-replaced", store.Read(name));
         }
@@ -255,6 +259,7 @@ public class SpendTests
             store.Delete(name);
         }
         Assert.Null(store.Read(name));
+        Assert.False(store.Exists(name));
         Assert.False(store.Delete(name));
     }
 }

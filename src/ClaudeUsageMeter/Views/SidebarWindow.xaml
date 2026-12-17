@@ -159,6 +159,8 @@
                         <StackPanel Visibility="{Binding HasMoneyProblem, Converter={StaticResource BoolToVis}}">
                             <TextBlock Text="{Binding MoneyProblemTitle}" Style="{StaticResource Text.Body}" FontWeight="SemiBold"/>
                             <TextBlock Text="{Binding MoneyProblemReason}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                            <Button Content="Change key" Style="{StaticResource AccentButton}" HorizontalAlignment="Left" Margin="0,10,0,0"
+                                    Click="ChangeKey_Click" Visibility="{Binding HasKeyProblem, Converter={StaticResource BoolToVis}}"/>
                         </StackPanel>
 
                         <TextBlock Text="{Binding MoneyUpdatedText}" Style="{StaticResource Text.Faint}" FontSize="11.5" Margin="0,10,0,0" TextWrapping="Wrap"/>
@@ -175,6 +177,9 @@
             <Border x:Name="CardHost" Width="250" Background="Transparent">
                 <ContentControl x:Name="CardContent" ContentTemplate="{StaticResource CardTemplate}" Margin="18,14,16,16" Focusable="False"/>
             </Border>
+
+            <!-- Settings, grown out of the gear the same way; the panel is created when it opens. -->
+            <Border x:Name="PanelHost" Width="316" Background="Transparent" Padding="18,16,16,16" Visibility="Hidden"/>
 
             <!-- The pill: rings, then the gear -->
             <StackPanel x:Name="PillContent" Width="60">

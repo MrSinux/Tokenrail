@@ -31,6 +31,9 @@ public partial class App : Application
     /// <summary>--demo: made-up numbers, no CLI, no alerts (for screenshots and GIFs).</summary>
     public static bool IsDemo { get; private set; }
 
+    /// <summary>--snap-settings &lt;folder&gt;: renders the settings panel's states to PNGs, invisibly, then quits.</summary>
+    private static string? SnapFolder { get; set; }
+
     public static new App Current => (App)Application.Current;
 
     public AppSettings Settings { get; private set; } = new();
@@ -63,21 +66,28 @@ public partial class App : Application
             return;
         }
 
-        _instanceMutex = new Mutex(true, InstanceName, out var isFirst);
-        if (!isFirst)
+        var snapArg = Array.IndexOf(e.Args, "--snap-settings");
+        if (snapArg >= 0 && snapArg + 1 < e.Args.Length) SnapFolder = e.Args[snapArg + 1];
+
+        // A snapshot run sits beside the real one: no single-instance check, no tray icon, demo data.
+        if (SnapFolder is null)
         {
-            // Already running: ask that instance to open its popup, then leave.
-            try { EventWaitHandle.OpenExisting(ShowEventName).Set(); } catch (Exception) { }
-            Shutdown();
-            return;
+            _instanceMutex = new Mutex(true, InstanceName, out var isFirst);
+            if (!isFirst)
+            {
+                // Already running: ask that instance to open its popup, then leave.
+                try { EventWaitHandle.OpenExisting(ShowEventName).Set(); } catch (Exception) { }
+                Shutdown();
+                return;
+            }
+            _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+            var listener = new Thread(() =>
+            {
+                while (_showEvent.WaitOne())
+                    Dispatcher.BeginInvoke(() => TogglePopup(forceOpen: true));
+            }) { IsBackground = true, Name = "ShowPopupListener" };
+            listener.Start();
         }
-        _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
-        var listener = new Thread(() =>
-        {
-            while (_showEvent.WaitOne())
-                Dispatcher.BeginInvoke(() => TogglePopup(forceOpen: true));
-        }) { IsBackground = true, Name = "ShowPopupListener" };
-        listener.Start();
 
 #if !DEBUG
         // If Start with Windows is on but points at an older path (the exe was moved or a newer copy
@@ -99,24 +109,31 @@ public partial class App : Application
         Theme.Changed += OnThemeChanged;
 
         ViewModel = new MeterViewModel(Usage);
-        _tray = new TrayIcon();
-        _tray.Click += () => TogglePopup();
-        _tray.RightClick += () => ShowMenu(null);
-        _tray.ThemeOrSettingsChanged += () => Theme.Refresh();
-        _tray.DisplayChanged += RedrawTrayIcon;
-        _tray.TaskbarRecreated += RedrawTrayIcon;
-        _tray.BalloonClick += () => TogglePopup(forceOpen: true);
-        _tray.Show(TrayIconRenderer.Render(null, UsageLevel.Calm, Theme.TaskbarDark, false, ""), "Claude Usage Meter\nReading usage...");
+        if (SnapFolder is null)
+        {
+            _tray = new TrayIcon();
+            _tray.Click += () => TogglePopup();
+            _tray.RightClick += () => ShowMenu(null);
+            _tray.ThemeOrSettingsChanged += () => Theme.Refresh();
+            _tray.DisplayChanged += RedrawTrayIcon;
+            _tray.TaskbarRecreated += RedrawTrayIcon;
+            _tray.BalloonClick += () => TogglePopup(forceOpen: true);
+            _tray.Show(TrayIconRenderer.Render(null, UsageLevel.Calm, Theme.TaskbarDark, false, ""), "Claude Usage Meter\nReading usage...");
+        }
 
         Usage.StateChanged += OnUsageChanged;
         Usage.Configure(Settings.CliPath, Settings.RefreshMinutes);
-        IsDemo = e.Args.Contains("--demo", StringComparer.OrdinalIgnoreCase) || e.Args.Contains("--demo-cycle", StringComparer.OrdinalIgnoreCase);
+        IsDemo = e.Args.Contains("--demo", StringComparer.OrdinalIgnoreCase) || e.Args.Contains("--demo-cycle", StringComparer.OrdinalIgnoreCase)
+                 || SnapFolder is not null;
         if (IsDemo) Usage.UseDemoData(cycle: e.Args.Contains("--demo-cycle", StringComparer.OrdinalIgnoreCase));
+        // Demo mode never touches Credential Manager: made-up keys, kept in memory only.
+        _secrets = IsDemo ? DemoSecrets() : new WindowsCredentialStore();
         ViewModel.SetStripHidden(Settings.StripHiddenBlocks);
         SetUpProviders();
         ApplyDisplayMode();
         Usage.Start();
         _codexUsage?.Start();
+        _providersStarted = true;
 
         _tick.Tick += (_, _) =>
         {
@@ -151,7 +168,16 @@ public partial class App : Application
             t.Tick += (_, _) => { t.Stop(); ShowAlert(new Alert("demo", "Current week (all models)", 80, 82, DateTimeOffset.Now.AddHours(7).AddMinutes(12))); };
             t.Start();
         }
+        if (SnapFolder is { } folder && _sidebar is not null)
+        {
+            Dispatcher.BeginInvoke(async () =>
+            {
+                try { await _sidebar.RunSnapshotsAsync(folder); }
+                finally { Quit(); }
+            }, DispatcherPriority.ApplicationIdle);
+        }
         if (e.Args.Contains("--settings", StringComparer.OrdinalIgnoreCase)) Dispatcher.BeginInvoke(OpenSettings, DispatcherPriority.ApplicationIdle);
+        if (e.Args.Contains("--token-costs", StringComparer.OrdinalIgnoreCase)) Dispatcher.BeginInvoke(OpenTokenCosts, DispatcherPriority.ApplicationIdle);
         if (e.Args.Contains("--about", StringComparer.OrdinalIgnoreCase)) Dispatcher.BeginInvoke(OpenAbout, DispatcherPriority.ApplicationIdle);
     }
 
@@ -160,9 +186,21 @@ public partial class App : Application
     private UsageService? _codexUsage;
     private MeterViewModel? _codexMeter;
     private HttpClient? _http;
-    private readonly ISecretStore _secrets = new WindowsCredentialStore();
+    private ISecretStore _secrets = new MemorySecretStore();
     private SpendService? _anthropicSpend, _openaiSpend;
     private readonly HashSet<string> _spendShown = [];
+    private bool _providersStarted;
+
+    /// <summary>Where API keys live: Windows Credential Manager (memory only in demo mode).</summary>
+    internal ISecretStore Secrets => _secrets;
+
+    private static MemorySecretStore DemoSecrets()
+    {
+        var store = new MemorySecretStore();
+        store.Write(SecretNames.AnthropicAdminKey, "sk-ant-admin01-DEMO-not-a-real-key");
+        store.Write(SecretNames.OpenAIAdminKey, "sk-admin-DEMO-not-a-real-key");
+        return store;
+    }
 
     private IEnumerable<SpendService> SpendServices =>
         new[] { _anthropicSpend, _openaiSpend }.OfType<SpendService>();
@@ -174,14 +212,7 @@ public partial class App : Application
     private void SetUpProviders()
     {
         var p = Settings.Providers;
-        if (p.CodexPlanEnabled && (IsDemo || CodexLocator.Locate(p.CodexCliPath) is not null))
-        {
-            // Codex starts a whole CLI process per read, so never more often than every 5 minutes.
-            _codexUsage = new UsageService(new CodexPlanReader()) { MinimumMinutes = 5 };
-            _codexUsage.Configure(p.CodexCliPath, Settings.RefreshMinutes);
-            if (IsDemo) _codexUsage.UseDemoData();
-            _codexMeter = new MeterViewModel(_codexUsage, "Codex", canSignIn: false);
-        }
+        UpdateCodex();
 
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("Tokenrail/2.0.0");
@@ -195,12 +226,46 @@ public partial class App : Application
         }
     }
 
+    /// <summary>Adds or removes the ChatGPT plan ring to match Settings (on or off, Codex found or not).</summary>
+    private void UpdateCodex(bool pathChanged = false)
+    {
+        var p = Settings.Providers;
+        var want = p.CodexPlanEnabled && (IsDemo || CodexLocator.Locate(p.CodexCliPath) is not null);
+        if (want && _codexUsage is null)
+        {
+            // Codex starts a whole CLI process per read, so never more often than every 5 minutes.
+            _codexUsage = new UsageService(new CodexPlanReader()) { MinimumMinutes = 5 };
+            _codexUsage.Configure(p.CodexCliPath, Settings.RefreshMinutes);
+            if (IsDemo) _codexUsage.UseDemoData();
+            _codexMeter = new MeterViewModel(_codexUsage, "Codex", canSignIn: false);
+            _rail?.SetCodex(_codexMeter);
+            if (_providersStarted) _codexUsage.Start();
+        }
+        else if (!want && _codexUsage is not null)
+        {
+            _codexUsage.Stop();
+            _codexUsage = null;
+            _codexMeter = null;
+            _rail?.SetCodex(null);
+        }
+        else if (_codexUsage is not null)
+        {
+            _codexUsage.Configure(p.CodexCliPath, Settings.RefreshMinutes);
+            if (pathChanged) _ = _codexUsage.RefreshAsync();
+        }
+    }
+
+    private bool HasKey(string id)
+    {
+        try { return _secrets.Exists(AdminKeys.SecretNameFor(id)); }
+        catch (Exception) { return false; }
+    }
+
     private static readonly Dictionary<string, decimal> DemoBudgets = new() { ["anthropic-api"] = 3.33m, ["openai-api"] = 4.00m };
 
     private decimal? BudgetFor(string id) =>
         Settings.Providers.BudgetFor(id) ?? (IsDemo && DemoBudgets.TryGetValue(id, out var b) ? b : null);
 
-    private static string SecretFor(string id) => id == "anthropic-api" ? SecretNames.AnthropicAdminKey : SecretNames.OpenAIAdminKey;
 
     /// <summary>Shows a spend ring (and starts its polling) only while its key is stored.</summary>
     private void UpdateSpendRings()
@@ -209,7 +274,7 @@ public partial class App : Application
         foreach (var s in SpendServices)
         {
             var id = s.Source.Id;
-            var show = IsDemo || _secrets.Read(SecretFor(id)) is not null;
+            var show = IsDemo || HasKey(id);
             _rail?.SetSpend(s, show, () => BudgetFor(id), () => Settings.Providers.MyrPerUsd);
             if (show && _spendShown.Add(id)) s.Start();
             else if (!show && _spendShown.Remove(id)) s.Stop();
@@ -274,6 +339,11 @@ public partial class App : Application
             if (_sidebar is null)
             {
                 _sidebar = new SidebarWindow(_rail, Settings);
+                if (SnapFolder is not null)
+                {
+                    _sidebar.SnapMode = true;
+                    _sidebar.Opacity = 0;   // rendered to files only, never seen on screen
+                }
                 _sidebar.Show();
             }
             _sidebar.Start();
@@ -446,15 +516,15 @@ public partial class App : Application
             var middle = new MenuItem { Header = "Move back to the middle" };
             middle.Click += (_, _) => { Settings.Sidebar.Offset = -1; ApplySettings(); };
             display.Items.Add(middle);
-            var monitors = SidebarWindow.MonitorDevices();
+            var monitors = SidebarWindow.Monitors();
             if (monitors.Count > 1)
             {
-                for (var i = 0; i < monitors.Count; i++)
+                var current = monitors.FirstOrDefault(m => string.Equals(m.Device, Settings.Sidebar.Monitor, StringComparison.OrdinalIgnoreCase))
+                              ?? monitors.FirstOrDefault(m => m.IsPrimary);
+                foreach (var m in monitors)
                 {
-                    var device = monitors[i];
-                    var item = new MenuItem { Header = $"Sidebar on display {i + 1}", IsCheckable = true,
-                        IsChecked = string.Equals(device, Settings.Sidebar.Monitor, StringComparison.OrdinalIgnoreCase) };
-                    item.Click += (_, _) => { Settings.Sidebar.Monitor = device; Settings.Sidebar.Offset = -1; ApplySettings(); };
+                    var item = new MenuItem { Header = $"Sidebar on display {m.Label}", IsCheckable = true, IsChecked = m == current };
+                    item.Click += (_, _) => { Settings.Sidebar.Monitor = m.Device; Settings.Sidebar.Offset = -1; ApplySettings(); };
                     display.Items.Add(item);
                 }
             }
@@ -547,9 +617,20 @@ public partial class App : Application
     private SettingsWindow? _settingsWindow;
     private AboutWindow? _aboutWindow;
 
-    internal void OpenSettings()
+    internal void OpenSettings() => OpenSettingsAt(costs: false);
+
+    /// <summary>Settings on the "Token costs" tab (where keys and budgets go).</summary>
+    internal void OpenTokenCosts() => OpenSettingsAt(costs: true);
+
+    private void OpenSettingsAt(bool costs)
     {
         _popup?.HideAnimated();
+        if (Settings.DisplayMode == DisplayMode.Sidebar && _sidebar is not null)
+        {
+            // In the sidebar, settings grow out of the pill like a card.
+            _sidebar.OpenPanel(costs);
+            return;
+        }
         if (_settingsWindow is { IsLoaded: true })
         {
             _settingsWindow.Activate();
@@ -575,17 +656,26 @@ public partial class App : Application
         _aboutWindow.Activate();
     }
 
-    /// <summary>Applies the current Settings everywhere and saves them.</summary>
-    internal void ApplySettings()
+    /// <summary>
+    /// Applies the current Settings everywhere and saves them. The settings panel says which keys it
+    /// just stored or removed, so those rings read again at once, and whether a CLI path changed.
+    /// </summary>
+    internal void ApplySettings(IReadOnlyCollection<string>? keysChanged = null, bool claudePathChanged = false, bool codexPathChanged = false)
     {
         Settings.Normalize();
         SettingsStore.Save(Settings);
         Usage.Configure(Settings.CliPath, Settings.RefreshMinutes);
-        _codexUsage?.Configure(Settings.Providers.CodexCliPath, Settings.RefreshMinutes);
+        if (claudePathChanged) _ = Usage.RefreshAsync();
+        UpdateCodex(codexPathChanged);
         foreach (var s in SpendServices) s.SetPeriod(Settings.Providers.SpendPeriod);
         ViewModel.SetStripHidden(Settings.StripHiddenBlocks);
         ApplyDisplayMode();
         UpdateSpendRings();
+        foreach (var s in SpendServices)
+        {
+            if (keysChanged?.Contains(s.Source.Id) == true && _spendShown.Contains(s.Source.Id)) _ = s.RefreshAsync();
+            else s.Recompute();   // a new budget or ringgit rate shows straight away
+        }
         _sidebar?.ApplySettings();
     }
 

@@ -23,14 +23,15 @@ public partial class SidebarWindow : Window
 {
     // Layout in DIPs. "U" is the distance in from the docked screen edge.
     private const double PillW = 60, TabW = 7, TabH = 58;
-    private const double Gap = 8, CardW = 250, Pad = 18;
-    private const double Overflow = 180;               // room above and below the pill for the card
+    private const double Gap = 8, CardW = 250, PanelW = 316, Pad = 18;
+    private const double MinOverflow = 180;           // room above and below the pill for a card
+    private const double MinWindowH = 640;             // and enough height for the settings panel
     private const double RingSlot = 66, GearSlot = 44, PillPadTop = 12, PillPadBottom = 8;
     private const double PillRadius = 26, TabRadius = 3.5, CardRadius = 22;
     private const double ClosedCardW = -(Gap + 10);   // tucked inside the pill: invisible
     private const double ClosedCardH = 26;
 
-    private static double WindowW => PillW + Gap + CardW + Pad;
+    private static double WindowW => PillW + Gap + Math.Max(CardW, PanelW) + Pad;
 
     private readonly RailViewModel _vm;
     private readonly AppSettings _settings;
@@ -54,6 +55,10 @@ public partial class SidebarWindow : Window
     private bool _wanted, _pointerInside, _tuckDue, _intro, _gearHovered;
     private RailItem? _open;      // the item whose card is open (null while closed or closing)
     private RailItem? _pinned;
+    // Settings: open, and whether the shape shows the panel (it still does while closing).
+    private bool _panelOpen, _hostPanel;
+    private SettingsPanel? _panel;
+    private IntPtr _returnFocusTo;
     private double _cardContentH = 120;
     private double _workTopDip, _workBottomDip;
     private RECT _placedWork;
@@ -82,8 +87,25 @@ public partial class SidebarWindow : Window
         Root.MouseLeave += (_, _) => { if (!_pressed) PointerLeft(); };
         Root.MouseLeftButtonDown += OnPress;
         Root.MouseLeftButtonUp += OnRelease;
-        Root.MouseRightButtonUp += (_, e) => { e.Handled = true; App.Current.ShowMenu(null); };
+        Root.MouseRightButtonUp += (_, e) =>
+        {
+            if (_panelOpen && PanelHost.IsMouseOver) return;   // the fields' own menus (paste) win
+            e.Handled = true;
+            App.Current.ShowMenu(null);
+        };
         Root.LostMouseCapture += (_, _) => { if (_dragging) EndDrag(); _pressed = false; };
+
+        // Settings take the keyboard while open: Esc puts them away wherever focus is.
+        PreviewKeyDown += (_, e) =>
+        {
+            if (!_panelOpen || e.Key != Key.Escape) return;
+            e.Handled = true;
+            ClosePanel();
+        };
+        Activated += (_, _) =>
+        {
+            if (_panelOpen && _panel is { IsKeyboardFocusWithin: false }) Keyboard.Focus(_panel);
+        };
 
         // Card content can change height while open (a limit appears, a problem state, a refresh).
         CardHost.SizeChanged += (_, e) =>
@@ -94,7 +116,16 @@ public partial class SidebarWindow : Window
             _cardY.Target = ClampCardY(RingCenterY(Math.Max(0, _vm.Items.IndexOf(_open))), _cardContentH);
             AnimationLoop.Run(_frame);
         };
-        _closeTimer.Tick += (_, _) => { _closeTimer.Stop(); if (!_pointerInside) ShowCard(_pinned); };
+        // Switching settings tabs changes the panel's height: the shape follows.
+        PanelHost.SizeChanged += (_, e) =>
+        {
+            if (!_panelOpen || Math.Abs(e.NewSize.Height - _cardContentH) < 0.5) return;
+            _cardContentH = Math.Ceiling(e.NewSize.Height);
+            _cardH.Target = _cardContentH;
+            _cardY.Target = ClampCardY(GearCenterY, _cardContentH);
+            AnimationLoop.Run(_frame);
+        };
+        _closeTimer.Tick += (_, _) => { _closeTimer.Stop(); if (!_pointerInside && !_panelOpen) ShowCard(_pinned); };
         _tuckTimer.Tick += (_, _) => { _tuckTimer.Stop(); _tuckDue = true; UpdateExpand(); };
         _introTimer.Tick += (_, _) => { _introTimer.Stop(); _intro = false; if (!_pointerInside) _tuckDue = true; UpdateExpand(); };
         _guard.Tick += (_, _) => Guard();
@@ -103,8 +134,11 @@ public partial class SidebarWindow : Window
     private bool RightEdge => !string.Equals(_settings.Sidebar.Edge, "Left", StringComparison.OrdinalIgnoreCase);
     private bool Tucks => _settings.Sidebar.Tuck;
     private double FullPillHeight => PillPadTop + Math.Max(1, _vm.Items.Count) * RingSlot + GearSlot + PillPadBottom;
+    /// <summary>Room above and below the pill; a short pill gets more, so the settings panel fits.</summary>
+    private double Overflow => Math.Max(MinOverflow, Math.Ceiling((MinWindowH - FullPillHeight) / 2));
     private double PillCenterY => Overflow + FullPillHeight / 2;
     private double RingCenterY(int index) => Overflow + PillPadTop + index * RingSlot + 4 + 22;
+    private double GearCenterY => Overflow + PillPadTop + _vm.Items.Count * RingSlot + GearSlot / 2;
 
     /// <summary>Window x for a distance in from the docked edge.</summary>
     private double X(double u) => RightEdge ? WindowW - u : u;
@@ -141,6 +175,7 @@ public partial class SidebarWindow : Window
 
     public void Stop()
     {
+        ClosePanel();
         _wanted = false;
         _guard.Stop();
         if (_foregroundHook != IntPtr.Zero) { UnhookWinEvent(_foregroundHook); _foregroundHook = IntPtr.Zero; }
@@ -150,6 +185,7 @@ public partial class SidebarWindow : Window
     /// <summary>From the tray icon: open the first card and keep it open, or put it all away again.</summary>
     public void TogglePinnedFirst()
     {
+        ClosePanel();
         if (_pinned is not null)
         {
             SetPinned(null);
@@ -170,7 +206,7 @@ public partial class SidebarWindow : Window
     {
         if (!_wanted) return;
         var mon = PickMonitor();
-        var show = !ForegroundIsFullScreen(mon.rcMonitor);
+        var show = SnapMode || !ForegroundIsFullScreen(mon.rcMonitor);
         if (show && !IsVisible)
         {
             Show();
@@ -214,15 +250,24 @@ public partial class SidebarWindow : Window
         return chosen ?? primary ?? MonitorInfo(MonitorFromPoint(new POINT(0, 0), MONITOR_DEFAULTTOPRIMARY));
     }
 
-    public static IReadOnlyList<string> MonitorDevices()
+    /// <summary>A display the sidebar can sit on. Label is Windows' own number where the device name has one.</summary>
+    public sealed record MonitorChoice(string Device, string Label, bool IsPrimary);
+
+    public static IReadOnlyList<MonitorChoice> Monitors()
     {
-        var list = new List<string>();
+        var found = new List<(string Device, bool Primary)>();
         EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr h, IntPtr _, ref RECT _, IntPtr _) =>
         {
-            list.Add(MonitorInfo(h).szDevice);
+            var mi = MonitorInfo(h);
+            found.Add((mi.szDevice, (mi.dwFlags & 1) != 0));
             return true;
         }, IntPtr.Zero);
-        return list;
+        // "\\.\DISPLAY3" -> "3"; fall back to the order found if names don't give distinct numbers.
+        var labels = found.Select(m => new string(m.Device.Reverse().TakeWhile(char.IsDigit).Reverse().ToArray())).ToList();
+        var usable = labels.All(l => l.Length > 0) && labels.Distinct().Count() == labels.Count;
+        return found.Select((m, i) => new MonitorChoice(m.Device, usable ? labels[i] : (i + 1).ToString(), m.Primary))
+                    .OrderBy(m => usable && int.TryParse(m.Label, out var n) ? n : 0)
+                    .ToList();
     }
 
     private void Place()
@@ -289,10 +334,10 @@ public partial class SidebarWindow : Window
     {
         _pointerInside = false;
         _gearHovered = false;
-        _gearGlow.Target = 0;
+        _gearGlow.Target = _panelOpen ? 1 : 0;
         _closeTimer.Stop();
         _closeTimer.Start();
-        if (Tucks && _pinned is null)
+        if (Tucks && _pinned is null && !_panelOpen)
         {
             _tuckTimer.Stop();
             _tuckTimer.Start();
@@ -314,9 +359,10 @@ public partial class SidebarWindow : Window
         if (gear != _gearHovered)
         {
             _gearHovered = gear;
-            _gearGlow.Target = gear ? 1 : 0;
+            _gearGlow.Target = gear || _panelOpen ? 1 : 0;
             AnimationLoop.Run(_frame);
         }
+        if (_panelOpen) return;   // settings stay put until saved or closed
         if (hit == Hit.Ring) ShowCard(_vm.Items[RingIndex(p.Y)]);
         else if (hit == Hit.Gear) ShowCard(_pinned);
         // Elsewhere (the card, the necks, the flare): keep what's open.
@@ -338,7 +384,7 @@ public partial class SidebarWindow : Window
             if (p.Y >= Overflow + PillPadTop + _vm.Items.Count * RingSlot) return Hit.Gear;
             return Hit.Pill;
         }
-        if (_open is not null && u > PillW && u <= PillW + Gap + _cardW.Value)
+        if ((_open is not null || _panelOpen) && u > PillW && u <= PillW + Gap + _cardW.Value)
         {
             var h = _cardH.Value / 2;
             if (p.Y >= _cardY.Value - h && p.Y <= _cardY.Value + h) return Hit.Card;
@@ -346,7 +392,7 @@ public partial class SidebarWindow : Window
         return Hit.None;
     }
 
-    private static int RingIndex(double y) => (int)Math.Floor((y - Overflow - PillPadTop) / RingSlot);
+    private int RingIndex(double y) => (int)Math.Floor((y - Overflow - PillPadTop) / RingSlot);
 
     private void OnPress(object sender, MouseButtonEventArgs e)
     {
@@ -366,6 +412,7 @@ public partial class SidebarWindow : Window
         GetCursorPos(out var p);
         var dy = p.Y - _pressPoint.Y;
         var s = VisualTreeHelper.GetDpi(this).DpiScaleY;
+        if (_panelOpen) return;   // no moving the pill while settings are open
         if (!_dragging && Math.Abs(dy) < 5 * s) return;
         if (!_dragging)
         {
@@ -400,11 +447,21 @@ public partial class SidebarWindow : Window
         {
             case Hit.Ring:
                 var item = _vm.Items[RingIndex(p.Y)];
-                SetPinned(_pinned == item ? null : item);
+                if (_panelOpen)
+                {
+                    // Leaving settings for a ring: close them (unsaved edits go) and keep that card open.
+                    ClosePanel();
+                    SetPinned(item);
+                }
+                else
+                {
+                    SetPinned(_pinned == item ? null : item);
+                }
                 ShowCard(item);
                 break;
             case Hit.Gear:
-                App.Current.OpenSettings();
+                if (_panelOpen) ClosePanel();
+                else OpenPanel();
                 break;
         }
     }
@@ -440,8 +497,10 @@ public partial class SidebarWindow : Window
 
     private void ShowCard(RailItem? item)
     {
-        if (item == _open) return;
-        var wasOpen = _open is not null;
+        if (_panelOpen) return;   // settings have the card's place
+        if (item == _open && !(_hostPanel && item is not null)) return;
+        // Something is on show (a card, or settings closing): morph from it rather than regrow.
+        var wasOpen = _open is not null || (_hostPanel && _cardW.Value > CardW * 0.5);
         if (_open is not null) _open.IsActive = false;
         _open = item;
         if (item is null)
@@ -453,6 +512,7 @@ public partial class SidebarWindow : Window
             return;
         }
 
+        _hostPanel = false;
         item.IsActive = true;
         CardHost.Resources["Brush.Calm"] = item.AccentBrush;
         CardContent.Content = item;
@@ -488,9 +548,101 @@ public partial class SidebarWindow : Window
         return max > min ? Math.Clamp(y, min, max) : (min + max) / 2;
     }
 
+    // ---------------- Settings panel ----------------
+
+    /// <summary>
+    /// Grows the settings panel out of the gear. The sidebar normally never takes focus; while the
+    /// panel is open it can, so keys and amounts can be typed. Closing hands focus back.
+    /// </summary>
+    public void OpenPanel(bool costs = false)
+    {
+        if (!_wanted) return;
+        if (_panelOpen)
+        {
+            if (costs && _panel is not null) _panel.TabCosts.IsChecked = true;
+            SetActivatable(true);
+            return;
+        }
+        _closeTimer.Stop();
+        _panel = new SettingsPanel(App.Current, costs);
+        _panel.CloseRequested += ClosePanel;
+        PanelHost.Child = _panel;
+
+        var wasShowing = _cardW.Value > CardW * 0.5;
+        if (_open is not null) { _open.IsActive = false; _open = null; }
+        _panelOpen = true;
+        _hostPanel = true;
+        PanelHost.UpdateLayout();
+        _cardContentH = Math.Ceiling(PanelHost.ActualHeight);
+        if (!wasShowing)
+        {
+            // Grow from a small blob at the gear.
+            _cardY.Snap(GearCenterY);
+            if (_cardW.Value < 0) _cardH.Snap(ClosedCardH);
+        }
+        _cardY.Target = ClampCardY(GearCenterY, _cardContentH);
+        _cardW.Target = PanelW;
+        _cardH.Target = _cardContentH;
+        _contentFade.Snap(0);
+        _contentFade.Target = 1;
+        _gearGlow.Target = 1;
+        UpdateExpand();
+        AnimationLoop.Run(_frame);
+        SetActivatable(true);
+        _panel.Focus();
+    }
+
+    /// <summary>Puts settings away (unsaved edits are dropped); a pinned card comes back.</summary>
+    public void ClosePanel()
+    {
+        if (!_panelOpen) return;
+        _panelOpen = false;
+        if (_panel is not null) _panel.IsEnabled = false;   // a late Enter can't save what was just dropped
+        SetActivatable(false);
+        _gearGlow.Target = _gearHovered ? 1 : 0;
+        if (_pinned is not null)
+        {
+            ShowCard(_pinned);
+        }
+        else
+        {
+            _cardW.Target = ClosedCardW;
+            _cardH.Target = ClosedCardH;
+            _contentFade.Target = 0;
+            if (!_pointerInside && Tucks)
+            {
+                _tuckTimer.Stop();
+                _tuckTimer.Start();
+            }
+        }
+        UpdateExpand();
+        AnimationLoop.Run(_frame);
+    }
+
+    private void SetActivatable(bool on)
+    {
+        if (_hwnd == IntPtr.Zero || SnapMode) return;
+        var ex = (long)GetWindowLongPtr(_hwnd, GWL_EXSTYLE);
+        ex = on ? ex & ~(long)WS_EX_NOACTIVATE : ex | WS_EX_NOACTIVATE;
+        SetWindowLongPtr(_hwnd, GWL_EXSTYLE, new IntPtr(ex));
+        if (on)
+        {
+            if (GetForegroundWindow() is var fg && fg != _hwnd) _returnFocusTo = fg;
+            // Allowed: the click or menu choice that opened settings was ours.
+            SetForegroundWindow(_hwnd);
+            Activate();
+        }
+        else
+        {
+            if (GetForegroundWindow() == _hwnd && _returnFocusTo != IntPtr.Zero && IsWindowVisible(_returnFocusTo))
+                SetForegroundWindow(_returnFocusTo);
+            _returnFocusTo = IntPtr.Zero;
+        }
+    }
+
     private void UpdateExpand()
     {
-        var keepOpen = !Tucks || _pointerInside || _pinned is not null || _intro || _open is not null;
+        var keepOpen = !Tucks || _pointerInside || _pinned is not null || _intro || _open is not null || _panelOpen;
         if (keepOpen) _tuckDue = false;
         _expand.Target = keepOpen || !_tuckDue ? 1 : 0;
         AnimationLoop.Run(_frame);
@@ -506,6 +658,9 @@ public partial class SidebarWindow : Window
     {
         if ((sender as FrameworkElement)?.DataContext is RailItem { Refresh: { } refresh }) _ = refresh();
     }
+
+    /// <summary>A rejected key: straight to the Token costs tab to paste a new one.</summary>
+    private void ChangeKey_Click(object sender, RoutedEventArgs e) => OpenPanel(costs: true);
 
     /// <summary>The problem button acts on the card's own source (Claude Code or Codex), not always Claude's.</summary>
     private void ProblemAction_Click(object sender, RoutedEventArgs e)
@@ -530,6 +685,14 @@ public partial class SidebarWindow : Window
         moving |= _contentFade.Step(dt);
         moving |= _gearGlow.Step(dt);
         LayoutFrame();
+        // Settings were put away: let the panel (and anything typed in it) go.
+        if (!moving && !_panelOpen && PanelHost.Child is not null && (!_hostPanel || _cardW.Value <= 0))
+        {
+            PanelHost.Child = null;
+            _panel = null;
+            _hostPanel = false;
+            App.Current.TrimMemorySoon();
+        }
         return moving;
     }
 
@@ -587,22 +750,27 @@ public partial class SidebarWindow : Window
             Canvas.SetTop(TabDots, PillCenterY - TabDots.ActualHeight / 2);
         }
 
-        // Card content: laid out at its full size, revealed by the growing shape.
+        // Card or settings content: laid out at its full size, revealed by the growing shape.
+        var host = _hostPanel ? (FrameworkElement)PanelHost : CardHost;
+        var hostW = _hostPanel ? PanelW : CardW;
+        (_hostPanel ? (FrameworkElement)CardHost : PanelHost).Visibility = Visibility.Hidden;
         var cardVisible = shape.HasCard && _cardW.Value > 4;
-        CardHost.Visibility = cardVisible ? Visibility.Visible : Visibility.Hidden;
+        host.Visibility = cardVisible ? Visibility.Visible : Visibility.Hidden;
         if (cardVisible)
         {
             var hostLeftU = PillW + Gap;
-            var hostLeft = RightEdge ? X(hostLeftU + CardW) : X(hostLeftU);
+            var hostLeft = RightEdge ? X(hostLeftU + hostW) : X(hostLeftU);
             var hostTop = _cardY.Value - _cardContentH / 2;
-            Canvas.SetLeft(CardHost, hostLeft);
-            Canvas.SetTop(CardHost, hostTop);
-            var visibleW = Math.Clamp(cardU1 - hostLeftU, 0, CardW);
-            var clipLeft = RightEdge ? CardW - visibleW : 0;
+            Canvas.SetLeft(host, hostLeft);
+            Canvas.SetTop(host, hostTop);
+            var visibleW = Math.Clamp(cardU1 - hostLeftU, 0, hostW);
+            var clipLeft = RightEdge ? hostW - visibleW : 0;
             var clipTop = shape.CardTop - hostTop;
             var clip = new Rect(clipLeft, Math.Max(0, clipTop), visibleW, Math.Max(0, Math.Min(_cardContentH, shape.CardBottom - hostTop) - Math.Max(0, clipTop)));
-            CardHost.Clip = new RectangleGeometry(clip, 14, 14);
-            CardContent.Opacity = _contentFade.Value * Clamp01((_cardW.Value - CardW * 0.35) / (CardW * 0.45));
+            host.Clip = new RectangleGeometry(clip, 14, 14);
+            var fade = _contentFade.Value * Clamp01((_cardW.Value - hostW * 0.35) / (hostW * 0.45));
+            if (_hostPanel) { if (PanelHost.Child is { } panel) panel.Opacity = fade; }
+            else CardContent.Opacity = fade;
         }
     }
 
@@ -610,10 +778,10 @@ public partial class SidebarWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WM_MOUSEACTIVATE)
+        if (msg == WM_MOUSEACTIVATE && !_panelOpen)
         {
             handled = true;
-            return new IntPtr(MA_NOACTIVATE); // never steals focus from your app
+            return new IntPtr(MA_NOACTIVATE); // never steals focus from your app (settings aside)
         }
         if (msg is WM_DISPLAYCHANGE or WM_SETTINGCHANGE)
             Dispatcher.BeginInvoke(Place, DispatcherPriority.Background);

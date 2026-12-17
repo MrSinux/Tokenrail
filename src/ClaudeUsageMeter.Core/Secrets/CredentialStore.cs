@@ -8,6 +8,8 @@ namespace ClaudeUsageMeter.Core.Secrets;
 public interface ISecretStore
 {
     string? Read(string name);
+    /// <summary>Whether a key is stored, without reading it into memory.</summary>
+    bool Exists(string name);
     void Write(string name, string secret);
     bool Delete(string name);
 }
@@ -50,6 +52,26 @@ public sealed class WindowsCredentialStore : ISecretStore
             var secret = Encoding.Unicode.GetString(bytes);
             Array.Clear(bytes);
             return secret.Length == 0 ? null : secret;
+        }
+        finally
+        {
+            CredFree(ptr);
+        }
+    }
+
+    public bool Exists(string name)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        if (!CredRead(TargetFor(name), CredTypeGeneric, 0, out var ptr))
+        {
+            var err = Marshal.GetLastWin32Error();
+            if (err == ErrorNotFound) return false;
+            throw new Win32Exception(err, "Couldn't check Windows Credential Manager.");
+        }
+        try
+        {
+            // Only the size is looked at; the secret itself is never copied out.
+            return Marshal.PtrToStructure<NativeCredential>(ptr).CredentialBlobSize > 0;
         }
         finally
         {
@@ -138,6 +160,7 @@ public sealed class MemorySecretStore : ISecretStore
 {
     private readonly Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
     public string? Read(string name) => _values.TryGetValue(name, out var v) ? v : null;
+    public bool Exists(string name) => _values.ContainsKey(name);
     public void Write(string name, string secret) => _values[name] = secret;
     public bool Delete(string name) => _values.Remove(name);
 }
