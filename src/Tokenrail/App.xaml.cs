@@ -36,8 +36,11 @@ public partial class App : Application
     /// <summary>--docs &lt;folder&gt;: records the README's pictures and motion, invisibly, then quits.</summary>
     private static string? DocsFolder { get; set; }
 
-    /// <summary>A snapshot or docs run: demo data, default settings that are never saved, no tray icon.</summary>
-    private static bool Recording => SnapFolder is not null || DocsFolder is not null;
+    /// <summary>--check &lt;file&gt;: plays a wake from sleep and clicks on the sidebar, invisibly, then quits.</summary>
+    private static string? CheckFile { get; set; }
+
+    /// <summary>A snapshot, docs or check run: demo data, default settings that are never saved, no tray icon.</summary>
+    private static bool Recording => SnapFolder is not null || DocsFolder is not null || CheckFile is not null;
 
     public static new App Current => (App)Application.Current;
 
@@ -75,6 +78,8 @@ public partial class App : Application
         if (snapArg >= 0 && snapArg + 1 < e.Args.Length) SnapFolder = e.Args[snapArg + 1];
         var docsArg = Array.IndexOf(e.Args, "--docs");
         if (docsArg >= 0 && docsArg + 1 < e.Args.Length) DocsFolder = e.Args[docsArg + 1];
+        var checkArg = Array.IndexOf(e.Args, "--check");
+        if (checkArg >= 0 && checkArg + 1 < e.Args.Length) CheckFile = e.Args[checkArg + 1];
 
         // A recording sits beside the real app: no single-instance check, no tray icon, demo data.
         if (!Recording)
@@ -196,6 +201,15 @@ public partial class App : Application
                 finally { Quit(); }
             }, DispatcherPriority.ApplicationIdle);
         }
+        if (CheckFile is { } checks && _sidebar is not null)
+        {
+            Dispatcher.BeginInvoke(async () =>
+            {
+                Environment.ExitCode = 1;
+                try { if (await _sidebar.RunChecksAsync(checks) == 0) Environment.ExitCode = 0; }
+                finally { Quit(Environment.ExitCode); }
+            }, DispatcherPriority.ApplicationIdle);
+        }
         if (DocsFolder is { } docs && _sidebar is not null)
         {
             Dispatcher.BeginInvoke(async () =>
@@ -246,7 +260,7 @@ public partial class App : Application
         UpdateCodex();
 
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("Tokenrail/2.0.0");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("Tokenrail/2.0.1");
         _anthropicSpend = new SpendService(new AnthropicSpendSource(_http, () => _secrets.Read(SecretNames.AnthropicAdminKey)), p.SpendPeriod);
         _openaiSpend = new SpendService(new OpenAISpendSource(_http, () => _secrets.Read(SecretNames.OpenAIAdminKey)), p.SpendPeriod);
         foreach (var s in SpendServices)
@@ -612,14 +626,14 @@ public partial class App : Application
         Win32.EmptyWorkingSet(Win32.GetCurrentProcess());
     }
 
-    internal void Quit()
+    internal void Quit(int exitCode = 0)
     {
         Usage.Stop();
         _codexUsage?.Stop();
         foreach (var s in SpendServices) s.Stop();
         _tray?.Dispose();
         _tray = null;
-        Shutdown();
+        Shutdown(exitCode);
     }
 
     protected override void OnExit(ExitEventArgs e)

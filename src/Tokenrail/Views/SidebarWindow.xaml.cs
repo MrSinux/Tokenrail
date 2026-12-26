@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Tokenrail.Core;
 using Tokenrail.Native;
 using Tokenrail.Rendering;
 using Tokenrail.Services;
@@ -61,7 +62,8 @@ public partial class SidebarWindow : Window
     private IntPtr _returnFocusTo;
     private double _cardContentH = 120;
     private double _workTopDip, _workBottomDip;
-    private RECT _placedWork;
+    private ScreenRect _placedWork;            // the display area it was last placed on
+    private (int Left, int Top) _placedAt;     // and the top left corner it was given
 
     // Press, click and vertical drag.
     private bool _pressed, _dragging;
@@ -208,7 +210,7 @@ public partial class SidebarWindow : Window
     {
         if (!_wanted) return;
         var mon = PickMonitor();
-        var show = SnapMode || !ForegroundIsFullScreen(mon.rcMonitor);
+        var show = SnapMode || !ForegroundIsFullScreen(mon.Bounds);
         if (show && !IsVisible)
         {
             Show();
@@ -225,10 +227,29 @@ public partial class SidebarWindow : Window
         if (!_wanted) return;
         Evaluate();
         if (!IsVisible) return;
-        var work = PickMonitor().rcWork;
-        if (!Same(work, _placedWork)) Place();
+        // Look at where the window really is, not only at where it was last put: after the displays
+        // wake, Windows can move it by itself, with nothing else to tell us.
+        GetWindowRect(_hwnd, out var r);
+        if (Docking.NeedsPlacing(PickMonitor().Work, _placedWork, (r.Left, r.Top), _placedAt, _dragging)) Place();
+        CheckPointer();
         BringToTop();
     }
+
+    /// <summary>If the window moved out from under the mouse, no MouseLeave comes: treat it as one.</summary>
+    private void CheckPointer()
+    {
+        GetWindowRect(_hwnd, out var r);
+        var (x, y) = _cursorSource();
+        if (Docking.PointerSlippedAway(_pointerInside, _pressed, ToScreenRect(r), x, y)) PointerLeft();
+    }
+
+    private static (int X, int Y) CursorPosition()
+    {
+        GetCursorPos(out var p);
+        return (p.X, p.Y);
+    }
+
+    private static ScreenRect ToScreenRect(RECT r) => new(r.Left, r.Top, r.Right, r.Bottom);
 
     private void OnForegroundChanged(IntPtr hook, int evt, IntPtr hwnd, int idObject, int idChild, int thread, int time)
     {
@@ -239,18 +260,27 @@ public partial class SidebarWindow : Window
     private void BringToTop() =>
         SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 
-    private MONITORINFOEX PickMonitor()
+    // Where the displays and the mouse are. --check puts its own in to play a wake from sleep.
+    private Func<IReadOnlyList<DisplayArea>> _displaySource = Displays;
+    private Func<(int X, int Y)> _cursorSource = CursorPosition;
+
+    private static IReadOnlyList<DisplayArea> Displays()
     {
-        MONITORINFOEX? chosen = null, primary = null;
+        var found = new List<DisplayArea>();
         EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr h, IntPtr _, ref RECT _, IntPtr _) =>
         {
-            var mi = MonitorInfo(h);
-            if ((mi.dwFlags & 1) != 0) primary = mi;
-            if (string.Equals(mi.szDevice, _settings.Sidebar.Monitor, StringComparison.OrdinalIgnoreCase)) chosen = mi;
+            found.Add(ToDisplayArea(MonitorInfo(h)));
             return true;
         }, IntPtr.Zero);
-        return chosen ?? primary ?? MonitorInfo(MonitorFromPoint(new POINT(0, 0), MONITOR_DEFAULTTOPRIMARY));
+        return found;
     }
+
+    private static DisplayArea ToDisplayArea(MONITORINFOEX mi) =>
+        new(mi.szDevice, ToScreenRect(mi.rcMonitor), ToScreenRect(mi.rcWork), (mi.dwFlags & 1) != 0);
+
+    private DisplayArea PickMonitor() =>
+        Docking.Pick(_displaySource(), _settings.Sidebar.Monitor)
+        ?? ToDisplayArea(MonitorInfo(MonitorFromPoint(new POINT(0, 0), MONITOR_DEFAULTTOPRIMARY)));
 
     /// <summary>A display the sidebar can sit on. Label is Windows' own number where the device name has one.</summary>
     public sealed record MonitorChoice(string Device, string Label, bool IsPrimary);
@@ -275,9 +305,9 @@ public partial class SidebarWindow : Window
     private void Place()
     {
         if (_hwnd == IntPtr.Zero) return;
-        var mon = PickMonitor();
-        var work = mon.rcWork;
-        var monitorHandle = MonitorFromRect(ref work, MONITOR_DEFAULTTONEAREST);
+        var work = PickMonitor().Work;
+        var workRect = new RECT { Left = work.Left, Top = work.Top, Right = work.Right, Bottom = work.Bottom };
+        var monitorHandle = MonitorFromRect(ref workRect, MONITOR_DEFAULTTONEAREST);
         // Move onto the target monitor first so WPF adopts its DPI before we size ourselves.
         if (MonitorFromWindow(_hwnd, MONITOR_DEFAULTTONEAREST) != monitorHandle)
             SetWindowPos(_hwnd, HWND_TOPMOST, work.Left, work.Top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
@@ -287,15 +317,10 @@ public partial class SidebarWindow : Window
         Height = FullPillHeight + 2 * Overflow;
         var wPx = (int)Math.Ceiling(Width * s);
         var hPx = (int)Math.Ceiling(Height * s);
-        var halfPill = FullPillHeight / 2 * s;
-        var minC = work.Top + halfPill + 8 * s;
-        var maxC = work.Bottom - halfPill - 8 * s;
-        var offset = _settings.Sidebar.Offset is >= 0 and <= 1 ? _settings.Sidebar.Offset : 0.5;
-        var center = maxC > minC ? minC + offset * (maxC - minC) : (work.Top + work.Bottom) / 2.0;
-        var top = (int)Math.Round(center - PillCenterY * s);
-        var left = RightEdge ? work.Right - wPx : work.Left;
+        var (left, top) = Docking.Spot(work, RightEdge, _settings.Sidebar.Offset, s, wPx, FullPillHeight, PillCenterY);
         SetWindowPos(_hwnd, HWND_TOPMOST, left, top, wPx, hPx, SWP_NOACTIVATE);
         _placedWork = work;
+        _placedAt = (left, top);
         _workTopDip = (work.Top - top) / s;
         _workBottomDip = (work.Bottom - top) / s;
 
@@ -308,7 +333,7 @@ public partial class SidebarWindow : Window
         AnimationLoop.Run(_frame);
     }
 
-    private bool ForegroundIsFullScreen(RECT monitor)
+    private bool ForegroundIsFullScreen(ScreenRect monitor)
     {
         var fg = GetForegroundWindow();
         if (fg == IntPtr.Zero || fg == _hwnd || fg == GetShellWindow() || fg == GetDesktopWindow()) return false;
@@ -318,8 +343,6 @@ public partial class SidebarWindow : Window
         if (!GetWindowRect(fg, out var r)) return false;
         return r.Left <= monitor.Left && r.Top <= monitor.Top && r.Right >= monitor.Right && r.Bottom >= monitor.Bottom;
     }
-
-    private static bool Same(RECT a, RECT b) => a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom;
 
     // ---------------- Pointer ----------------
 
@@ -428,6 +451,7 @@ public partial class SidebarWindow : Window
         var top = Math.Clamp(_pressTop + dy, minTop, Math.Max(minTop, maxTop));
         GetWindowRect(_hwnd, out var r);
         SetWindowPos(_hwnd, HWND_TOPMOST, r.Left, top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        _placedAt = (r.Left, top);
         _workTopDip = (work.Top - top) / s;
         _workBottomDip = (work.Bottom - top) / s;
     }
@@ -448,24 +472,24 @@ public partial class SidebarWindow : Window
         switch (HitTest(p))
         {
             case Hit.Ring:
-                var item = _vm.Items[RingIndex(p.Y)];
-                if (_panelOpen)
-                {
-                    // Leaving settings for a ring: close them (unsaved edits go) and keep that card open.
-                    ClosePanel();
-                    SetPinned(item);
-                }
-                else
-                {
-                    SetPinned(_pinned == item ? null : item);
-                }
-                ShowCard(item);
+                ClickRing(_vm.Items[RingIndex(p.Y)]);
                 break;
             case Hit.Gear:
                 if (_panelOpen) ClosePanel();
                 else OpenPanel();
                 break;
         }
+    }
+
+    /// <summary>
+    /// Opens the ring's card, which goes away again when the mouse does. It never pins: that is the
+    /// card's own pin. Clicking the ring of a pinned card lets it go.
+    /// </summary>
+    private void ClickRing(RailItem item)
+    {
+        if (_panelOpen) ClosePanel();   // leaving settings for a ring: unsaved edits go
+        else if (Pinning.AfterRingClick(_pinned, item) != _pinned) SetPinned(null);
+        ShowCard(item);
     }
 
     private void EndDrag()
@@ -479,7 +503,7 @@ public partial class SidebarWindow : Window
         var maxC = work.Bottom - halfPill - 8 * s;
         var center = r.Top + PillCenterY * s;
         _settings.Sidebar.Offset = maxC > minC ? Math.Clamp((center - minC) / (maxC - minC), 0, 1) : 0.5;
-        _settings.Sidebar.Monitor = PickMonitor().szDevice;
+        _settings.Sidebar.Monitor = PickMonitor().Device;
         SettingsStore.Save(_settings);
     }
 
@@ -652,9 +676,10 @@ public partial class SidebarWindow : Window
 
     private void Pin_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is not RailItem item) return;
-        SetPinned(_pinned == item ? null : item);
+        if ((sender as FrameworkElement)?.DataContext is RailItem item) ClickPin(item);
     }
+
+    private void ClickPin(RailItem item) => SetPinned(Pinning.AfterPinClick(_pinned, item));
 
     private void Refresh_Click(object sender, RoutedEventArgs e)
     {

@@ -118,6 +118,10 @@ nowhere else steals focus.
 **Consequence.** Room for every provider, nothing fighting the shell, and nothing injected into Explorer. The window
 covers only a strip of the screen edge, and clicks pass through everywhere except the shape.
 
+**Since 2.0.1.** The sidebar checks its own position every second instead of trusting the last place it chose, because
+Windows moves windows when displays come back from sleep. And only a card's pin keeps it open: a click on a ring used
+to pin too, which read as a sidebar that was stuck.
+
 ### 12. The liquid shape is a signed distance field, drawn on the CPU
 **Context.** The card should grow out of the pill as one shape, with smooth necks where they meet and a flare where
 the pill meets the screen edge. WPF geometry can union shapes, but not with rounded joins that move.

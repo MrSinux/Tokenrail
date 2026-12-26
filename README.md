@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/MrSinux/Tokenrail/actions/workflows/ci.yml"><img src="https://github.com/MrSinux/Tokenrail/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
-  <a href="https://github.com/MrSinux/Tokenrail/releases/latest"><img src="https://img.shields.io/badge/release-v2.0.0-teal" alt="Release v2.0.0"></a>
+  <a href="https://github.com/MrSinux/Tokenrail/releases/latest"><img src="https://img.shields.io/badge/release-v2.0.1-teal" alt="Release v2.0.1"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2011-0078D4" alt="Platform: Windows 11">
   <img src="https://img.shields.io/badge/status-unofficial%20%C2%B7%20community%20tool-lightgrey" alt="Status: unofficial community tool">
 </p>
@@ -101,8 +101,8 @@ All screenshots come from the app's demo mode with made-up numbers and keys.
 
 **The sidebar**
 - A dark pill of rings on the left or right edge of any display. It tucks into a slim tab with one coloured dot per ring and slides out when you point at the edge.
-- Hover a ring and its card grows out of the pill as **one liquid shape**; move to the next ring and the card flows along. Click a ring, or the card's pin, to keep the card open.
-- Drag the pill along the edge to where you want it; it remembers the spot. It stays on top, and steps aside for full-screen apps.
+- Hover a ring and its card grows out of the pill as **one liquid shape**; move to the next ring and the card flows along. It tucks away when the mouse leaves, unless you click the card's pin.
+- Drag the pill along the edge to where you want it; it remembers the spot. It stays on top, steps aside for full-screen apps, and goes back to its edge by itself if displays waking from sleep leave it elsewhere.
 - The gear grows the settings panel out of the pill the same way. Right-click the pill or the tray icon for the menu.
 - Every movement is a damped spring, so it can be interrupted at any point and never jumps. With Windows animation effects turned off, it moves straight to the end.
 
@@ -277,6 +277,7 @@ Command-line switches, mainly for development and documentation:
 | `--test-alert` | Show a sample notification. |
 | `--docs <folder>` | Render the README's stills and motion frames (demo data, a fixed animation clock, nothing captured from the screen), then exit. |
 | `--snap-settings <folder>` | Render the settings panel's states to PNGs, then exit. |
+| `--check <file>` | Play displays waking in the wrong order, and clicks on rings and pins, on the real window (invisible, demo data), write the results, then exit with 1 if anything failed. |
 | `--icon-sheet <file.png>` | Render every tray ring state to a PNG and exit. |
 | `--ring-png <file.png> <size> <percent> <dark\|light>` | Render one tray ring and exit. |
 | `--gpu` | Use hardware rendering (software rendering is the default because it saves memory). |
@@ -326,11 +327,12 @@ Don't add `EnableCompressionInSingleFile`: the exe gets smaller, but every assem
 │   │   ├── Alerts.cs                  # Once-per-limit-per-reset thresholds and alert text, for every provider
 │   │   ├── AmountInput.cs             # "20", "$20.50", "RM 4.70", "1,000"
 │   │   ├── AutostartEntry.cs          # Start with Windows rules, and the move from 1.x's entry
+│   │   ├── Docking.cs                 # Where the sidebar belongs, when to put it back, what keeps a card open
 │   │   ├── SvgPath.cs                 # SVG path data to WPF geometry (provider logos)
 │   │   └── Models.cs, Countdown.cs    # Limits, snapshots, levels, "resets in 2h 14m"
 │   └── Tokenrail/                     # net8.0-windows, WPF
 │       ├── App.xaml(.cs)              # Startup, single instance, tray, menu, sources, alerts, switches
-│       ├── Views/                     # SidebarWindow (+ .Snap, .Docs), SettingsPanel, RingControl, About
+│       ├── Views/                     # SidebarWindow (+ .Snap, .Docs, .Check), SettingsPanel, RingControl, About
 │       ├── Rendering/                 # LiquidSurface (the shape), Motion (springs), ProviderLogos, tray ring
 │       ├── ViewModels/                # RailViewModel (rings and cards), MeterViewModel (plan limits)
 │       ├── Services/                  # UsageService, SpendService, settings, theme, startup, sign-in
@@ -343,6 +345,7 @@ Don't add `EnableCompressionInSingleFile`: the exe gets smaller, but every assem
 │   └── make-icon.ps1                  # Renders the app icon
 ├── docs/                              # Hero, GIF, screenshots, social preview
 ├── .github/workflows/ci.yml           # Build and test on Windows, secret scan of the full history
+├── CHANGELOG.md                       # What changed in each version
 ├── DECISIONS.md                       # Why it is built the way it is
 └── LICENSE
 ```
