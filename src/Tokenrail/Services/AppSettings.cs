@@ -58,6 +58,8 @@ public sealed class AppSettings
 
     public int RefreshMinutes { get; set; } = DefaultRefreshMinutes;
     public SidebarPlacement Sidebar { get; set; } = new();
+    /// <summary>"Auto" (follow Windows), "Light" or "Dark".</summary>
+    public string Appearance { get; set; } = Core.Appearance.Auto;
     public bool AlertsEnabled { get; set; } = true;
     public List<int> AlertThresholds { get; set; } = [80, 95];
     /// <summary>Empty means auto-detect.</summary>
@@ -78,6 +80,7 @@ public sealed class AppSettings
         Providers ??= new ProviderSettings();
         Providers.Normalize();
         if (!string.Equals(Sidebar.Edge, "Left", StringComparison.OrdinalIgnoreCase)) Sidebar.Edge = "Right";
+        Appearance = Core.Appearance.Normalize(Appearance);
         if (string.IsNullOrWhiteSpace(CliPath)) CliPath = null;
         if (Version < CurrentVersion) Version = CurrentVersion;
     }

@@ -12,10 +12,6 @@
         FontFamily="{StaticResource Font.Text}">
     <Window.Resources>
         <ResourceDictionary>
-            <!-- The sidebar is always dark glass, whatever the Windows theme. -->
-            <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="/Themes/Colors.Dark.xaml"/>
-            </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
             <Style x:Key="HeadlineText" TargetType="TextBlock">
@@ -26,7 +22,7 @@
                 <Setter Property="HorizontalAlignment" Value="Center"/>
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding Level}" Value="{x:Static core:UsageLevel.Amber}">
-                        <Setter Property="Foreground" Value="{DynamicResource Brush.Amber}"/>
+                        <Setter Property="Foreground" Value="{DynamicResource Brush.AmberText}"/>
                     </DataTrigger>
                     <DataTrigger Binding="{Binding Level}" Value="{x:Static core:UsageLevel.Red}">
                         <Setter Property="Foreground" Value="{DynamicResource Brush.Red}"/>
@@ -49,6 +45,7 @@
                     <v:RingControl Width="44" Height="44" VerticalAlignment="Top" Margin="0,4,0,0"
                                    Values="{Binding RingValues}" Colors="{Binding RingColors}"
                                    Logo="{Binding Logo}" LogoBrush="{Binding LogoBrush}"
+                                   Track="{DynamicResource Brush.RingTrack}"
                                    Highlight="{Binding IsActive}" Dim="{Binding IsStale}"/>
                     <TextBlock Text="{Binding HeadlineText}" Style="{StaticResource HeadlineText}"
                                VerticalAlignment="Bottom" Margin="0,0,0,2"/>
@@ -188,7 +185,7 @@
                 </StackPanel.RenderTransform>
                 <ItemsControl x:Name="RingList" ItemTemplate="{StaticResource RingTemplate}" Focusable="False" Margin="0,12,0,0"/>
                 <Grid x:Name="Gear" Height="44" Width="60">
-                    <Ellipse x:Name="GearBack" Width="34" Height="34" Fill="#1AFFFFFF" Opacity="0"/>
+                    <Ellipse x:Name="GearBack" Width="34" Height="34" Fill="{DynamicResource Brush.GearGlow}" Opacity="0"/>
                     <TextBlock Text="&#xE713;" FontFamily="{StaticResource Font.Icons}" FontSize="16"
                                Foreground="{DynamicResource Brush.TextSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Grid>

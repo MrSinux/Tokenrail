@@ -1,10 +1,12 @@
 """Builds the README pictures from a --docs recording of the real sidebar.
 
     dotnet run --project src/Tokenrail -- --docs C:\\temp\\tokenrail-docs --no-autostart-follow
-    python tools/make-docs.py C:\\temp\\tokenrail-docs
+    dotnet run --project src/Tokenrail -- --docs C:\\temp\\tokenrail-light --light --stills --no-autostart-follow
+    python tools/make-docs.py C:\\temp\\tokenrail-docs C:\\temp\\tokenrail-light
 
 Writes docs/hero.png, docs/hero-dark.png, docs/social-preview.png (1280x640),
-docs/sidebar-in-motion.gif and docs/screenshots/*.png. The recording uses demo data only.
+docs/sidebar-in-motion.gif and docs/screenshots/*.png. The recordings use demo data only. The light one
+goes into the light hero and the picture of both looks.
 Needs Windows (for the Segoe UI fonts), Pillow and NumPy.
 """
 import csv
@@ -223,6 +225,18 @@ def screenshots(rec):
         print(f"screenshots/{name}.png", tile.size)
 
 
+def both_looks(light, dark):
+    """The same card in the light and the dark look, each on its own piece of desktop."""
+    pad, gap = 28 * REC_SCALE, 16 * REC_SCALE
+    box = dark["box:card-claude-plan"]
+    tiles = [desktop(rec["card-claude-plan"], box, (pad, pad, pad), 12 * REC_SCALE) for rec in (light, dark)]
+    out = Image.new("RGBA", (sum(t.width for t in tiles) + gap, tiles[0].height), (0, 0, 0, 0))
+    out.alpha_composite(tiles[0], (0, 0))
+    out.alpha_composite(tiles[1], (tiles[0].width + gap, 0))
+    out.save(SHOTS / "light-and-dark.png", optimize=True)
+    print("screenshots/light-and-dark.png", out.size)
+
+
 # ---------------- The GIF ----------------
 
 ARROW = [(0, 0), (0, 17), (4.3, 13), (7.2, 19.6), (9.8, 18.5), (7, 12.2), (12.4, 12.2)]
@@ -281,24 +295,30 @@ def gif(folder, out_scale=0.5, fps=25):
     print("sidebar-in-motion.gif", size, f"{out.stat().st_size / 1e6:.2f} MB", len(pframes), "frames")
 
 
-def main():
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
-    folder = Path(sys.argv[1])
+def stills(folder):
     rec = {}
     for p in (folder / "stills").glob("*.png"):
         rec[p.stem] = Image.open(p).convert("RGBA")
         rec["box:" + p.stem] = bbox(rec[p.stem])
+    return rec
+
+
+def main():
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    folder = Path(sys.argv[1])
+    rec, light = stills(folder), stills(Path(sys.argv[2]))
     DOCS.mkdir(exist_ok=True)
 
-    for theme, name in (("light", "hero.png"), ("dark", "hero-dark.png")):
-        img = poster(rec, 1600, 760, theme, rounded=True)
+    for theme, name, look in (("light", "hero.png", light), ("dark", "hero-dark.png", rec)):
+        img = poster(look, 1600, 760, theme, rounded=True)
         img.save(DOCS / name, optimize=True)
         print(name, img.size)
     social = poster(rec, 1280, 640, "dark", rounded=False).convert("RGB").resize((1280, 640), Image.LANCZOS)
     social.save(DOCS / "social-preview.png", optimize=True)
     print("social-preview.png", social.size)
     screenshots(rec)
+    both_looks(light, rec)
     gif(folder)
 
 

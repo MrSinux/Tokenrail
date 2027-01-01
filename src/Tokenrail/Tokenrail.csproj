@@ -14,7 +14,7 @@
     <AssemblyTitle>Tokenrail</AssemblyTitle>
     <Company>Lohan Ramachandran</Company>
     <Copyright>Copyright (c) 2026 Lohan Ramachandran. MIT licence.</Copyright>
-    <Version>2.0.1</Version>
+    <Version>2.1.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>

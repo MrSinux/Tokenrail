@@ -2,6 +2,16 @@
 
 What changed in each version of Tokenrail, newest first. The reasons behind the bigger choices are in [DECISIONS.md](DECISIONS.md).
 
+## [2.1.0] - 2027-01-01
+
+Light, dark, or whichever Windows is in: the sidebar was always dark until now.
+
+- New: Settings > Sidebar > Appearance, with Auto, Light and Dark. It covers the pill, the cards, the settings, the menu and the About window.
+- New: a light look with its own colours for the rings, the bars, and amber and red, chosen to stay readable on white.
+- Changed: the default is Auto, which follows Windows while it runs. If your Windows is light, the sidebar turns light with this version; pick Dark to keep it as it was.
+- You see a look as soon as you pick it. Closing without saving puts the old one back.
+- Fixed: the README's directions to Anthropic's Admin keys page were out of date. It links straight to both providers' pages now.
+
 ## [2.0.1] - 2026-12-26
 
 Two fixes to the sidebar: it stays at its edge when the displays wake, and a card goes away when you do.

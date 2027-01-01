@@ -157,6 +157,17 @@ publish **without** compression.
 **Consequence.** About 50 MB of private memory idle. The exe is larger (single-file compression would unpack every
 assembly into memory and roughly double the RAM).
 
+### 19. Light, dark, or whichever Windows is in (2.1)
+**Context.** Up to 2.0 the sidebar was dark glass whatever Windows looked like, which stood out on a light desktop.
+**Decision.** A setting with three choices: Auto, Light and Dark. Auto is the default, and follows Windows' mode for
+apps while it runs. The look shows as soon as you pick it, the only setting that does, because it can only be judged by
+looking; closing without saving puts the old one back. Light is not the dark look turned over: each ring has a deeper
+colour for white, amber words are darker than amber bars, and the shape keeps a thin dark rim, so it still has an
+outline on a white page. The tray ring goes by the taskbar, whatever you choose, because that is what it sits on.
+**Consequence.** Somebody whose Windows is light sees the sidebar turn light with this update; one click on Dark brings
+the old look back. The dark look itself didn't change by a pixel, compared on the rendered pictures of 2.0.1. Every
+colour now exists twice and has to be checked twice.
+
 ## Publishing it
 
 ### 16. Unofficial, and says so (1.0)

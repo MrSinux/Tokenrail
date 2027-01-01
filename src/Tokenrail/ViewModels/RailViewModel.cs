@@ -13,27 +13,47 @@ namespace Tokenrail.ViewModels;
 /// <summary>One ring on the sidebar: a plan (several limits) or a paid API (spend against a budget).</summary>
 public sealed class RailItem : Observable
 {
-    public static readonly Color AmberColor = Color.FromRgb(0xF7, 0xB1, 0x2E);
-    public static readonly Color RedColor = Color.FromRgb(0xFF, 0x5F, 0x66);
-    private static readonly Brush NoDataDot = Frozen(new SolidColorBrush(Color.FromArgb(0x80, 0xF4, 0xF6, 0xFB)));
+    // Each colour comes twice: for the dark sidebar, and deeper for the light one. Amber and red are
+    // the same as Brush.Amber and Brush.Red in Themes.
+    private static readonly (Color OnDark, Color OnLight)
+        AmberColors = (Color.FromRgb(0xF7, 0xB1, 0x2E), Color.FromRgb(0xC4, 0x7F, 0x00)),
+        RedColors = (Color.FromRgb(0xFF, 0x5F, 0x66), Color.FromRgb(0xD1, 0x34, 0x38)),
+        NoDataColors = (Color.FromArgb(0x80, 0xF4, 0xF6, 0xFB), Color.FromArgb(0x80, 0x11, 0x18, 0x27));
+    private readonly string _logoKey;
+    private readonly (Color OnDark, Color OnLight) _accents;
+    private bool _dark = true;
 
-    public RailItem(string key, string title, string logoKey, Color accent)
+    public RailItem(string key, string title, string logoKey, (Color OnDark, Color OnLight) accents)
     {
         Key = key;
         Title = title;
         Logo = ProviderLogos.Geometry(logoKey);
-        LogoBrush = ProviderLogos.Brush(logoKey);
-        Accent = accent;
-        AccentBrush = new SolidColorBrush(accent);
-        AccentBrush.Freeze();
+        _logoKey = logoKey;
+        _accents = accents;
+        _logoBrush = ProviderLogos.Brush(logoKey, _dark);
+        _accentBrush = Frozen(new SolidColorBrush(accents.OnDark));
+        _dotBrush = Frozen(new SolidColorBrush(NoDataColors.OnDark));
     }
+
+    /// <summary>Repaints this item for the dark or the light sidebar; its numbers stay as they are.</summary>
+    public void SetDark(bool dark)
+    {
+        if (dark == _dark) return;
+        _dark = dark;
+        LogoBrush = ProviderLogos.Brush(_logoKey, dark);
+        AccentBrush = Frozen(new SolidColorBrush(Pick(_accents)));
+        Paint(_arcs, _dot);
+    }
+
+    private Color Pick((Color OnDark, Color OnLight) c) => _dark ? c.OnDark : c.OnLight;
 
     public string Key { get; }
     public string Title { get; }
     public Geometry? Logo { get; }
-    public Brush LogoBrush { get; }
-    public Color Accent { get; }
-    public SolidColorBrush AccentBrush { get; }
+    private Brush _logoBrush;
+    public Brush LogoBrush { get => _logoBrush; private set => Set(ref _logoBrush, value); }
+    private SolidColorBrush _accentBrush;
+    public SolidColorBrush AccentBrush { get => _accentBrush; private set => Set(ref _accentBrush, value); }
 
     /// <summary>What the card's refresh button does for this item.</summary>
     public Func<Task>? Refresh { get; set; }
@@ -47,7 +67,10 @@ public sealed class RailItem : Observable
     private string _headline = "";
     private UsageLevel _level;
     private bool _stale;
-    private Brush _dotBrush = Brushes.Gray;
+    private SolidColorBrush _dotBrush;
+    // What the arcs and the dot stand for, so they can be painted again in the other look.
+    private (UsageLevel Level, int Depth)[] _arcs = [];
+    private (UsageLevel Level, int Depth)? _dot;
 
     public double[] RingValues
     {
@@ -64,7 +87,7 @@ public sealed class RailItem : Observable
     public UsageLevel Level { get => _level; private set => Set(ref _level, value); }
     public bool IsStale { get => _stale; private set => Set(ref _stale, value); }
     /// <summary>Colour of this item's dot on the tucked tab.</summary>
-    public Brush DotBrush { get => _dotBrush; private set => Set(ref _dotBrush, value); }
+    public SolidColorBrush DotBrush { get => _dotBrush; private set => Set(ref _dotBrush, value); }
 
     private bool _pinned, _active;
     public bool IsPinned { get => _pinned; set => Set(ref _pinned, value); }
@@ -136,20 +159,18 @@ public sealed class RailItem : Observable
         if (blocks.Count == 0)
         {
             RingValues = [];
-            RingColors = [];
             HeadlineText = m.IsLoading ? "..." : "--";
             Level = UsageLevel.Calm;
-            DotBrush = NoDataDot;
+            Paint([], null);
             return;
         }
         var rings = blocks.Take(3).ToList();
         RingValues = rings.Select(b => b.Fraction).ToArray();
-        // Concentric rings fade inward so they read as separate limits.
-        RingColors = rings.Select((b, i) => ColorFor(b.Level, i)).ToArray();
         var top = blocks.MaxBy(b => b.Percent)!;
         HeadlineText = top.PercentText;
         Level = top.Level;
-        SetDot(ColorFor(top.Level, 0));
+        // Concentric rings fade inward so they read as separate limits.
+        Paint(rings.Select((b, i) => (b.Level, i)).ToArray(), (top.Level, 0));
     }
 
     /// <summary>Follow an API source's spend, measured against an optional budget.</summary>
@@ -215,12 +236,11 @@ public sealed class RailItem : Observable
             var percent = Math.Round(fraction * 100);
             Level = UsageLevels.FromPercent(percent);
             RingValues = [Fraction];
-            RingColors = [ColorFor(Level, 0)];
             HeadlineText = percent.ToString(CultureInfo.InvariantCulture) + "%";
             LeftText = Money(Math.Max(0, b - spent));
             LeftLabel = "Left";
             details.Add("budget " + Money(b));
-            SetDot(ColorFor(Level, 0));
+            Paint([(Level, 0)], (Level, 0));
         }
         else
         {
@@ -228,11 +248,10 @@ public sealed class RailItem : Observable
             Fraction = 0;
             Level = UsageLevel.Calm;
             RingValues = [];
-            RingColors = [];
             HeadlineText = CompactMoney(spent);
             LeftText = "None";
             LeftLabel = "Budget";
-            SetDot(ColorFor(UsageLevel.Calm, 1));
+            Paint([], (UsageLevel.Calm, 1));
         }
         DetailText = string.Join("  ·  ", details);
     }
@@ -243,11 +262,10 @@ public sealed class RailItem : Observable
         HasMoneyData = false;
         HasMoneyProblem = false;
         RingValues = [];
-        RingColors = [];
         HeadlineText = "...";
         Level = UsageLevel.Calm;
         IsStale = false;
-        DotBrush = NoDataDot;
+        Paint([], null);
     }
 
     private void SetMoneyProblem(string period, string title, string reason)
@@ -258,17 +276,17 @@ public sealed class RailItem : Observable
         MoneyProblemTitle = title;
         MoneyProblemReason = reason;
         RingValues = [];
-        RingColors = [];
         HeadlineText = "--";
         Level = UsageLevel.Calm;
         IsStale = false;
-        DotBrush = NoDataDot;
+        Paint([], null);
     }
 
     private Color ColorFor(UsageLevel level, int depth)
     {
-        var c = level switch { UsageLevel.Red => RedColor, UsageLevel.Amber => AmberColor, _ => Accent };
-        var alpha = depth switch { 0 => 255, 1 => 205, _ => 160 };
+        var c = Pick(level switch { UsageLevel.Red => RedColors, UsageLevel.Amber => AmberColors, _ => _accents });
+        // On white a see-through arc washes out sooner, so it fades less there.
+        var alpha = depth switch { 0 => 255, 1 => _dark ? 205 : 220, _ => _dark ? 160 : 185 };
         return Color.FromArgb((byte)alpha, c.R, c.G, c.B);
     }
 
@@ -282,14 +300,18 @@ public sealed class RailItem : Observable
         _ => "$" + (v / 1000).ToString("0.#", CultureInfo.InvariantCulture) + "k",
     };
 
-    /// <summary>A new brush only when the colour changes, so the 10-second ticks don't redraw the tab.</summary>
-    private void SetDot(Color c)
+    /// <summary>Colours the arcs and the tab's dot (null: no reading). A new brush only when the colour
+    /// changes, so the 10-second ticks don't redraw the tab.</summary>
+    private void Paint((UsageLevel Level, int Depth)[] arcs, (UsageLevel Level, int Depth)? dot)
     {
-        if (_dotBrush is SolidColorBrush s && s.Color == c && !ReferenceEquals(_dotBrush, NoDataDot)) return;
-        DotBrush = Frozen(new SolidColorBrush(c));
+        _arcs = arcs;
+        _dot = dot;
+        RingColors = arcs.Select(a => ColorFor(a.Level, a.Depth)).ToArray();
+        var c = dot is { } d ? ColorFor(d.Level, d.Depth) : Pick(NoDataColors);
+        if (_dotBrush.Color != c) DotBrush = Frozen(new SolidColorBrush(c));
     }
 
-    private static Brush Frozen(SolidColorBrush b)
+    private static SolidColorBrush Frozen(SolidColorBrush b)
     {
         b.Freeze();
         return b;
@@ -302,12 +324,22 @@ public sealed class RailViewModel
     public const string ClaudePlanKey = "claude-plan", CodexPlanKey = "codex-plan";
     private static readonly string[] Order = [ClaudePlanKey, CodexPlanKey, "anthropic-api", "openai-api"];
 
-    public RailViewModel(MeterViewModel meter)
+    private bool _dark;
+
+    public RailViewModel(MeterViewModel meter, bool dark)
     {
         Meter = meter;
-        var plan = new RailItem(ClaudePlanKey, "Claude plan", "claude", Color.FromRgb(0xE0, 0x84, 0x66));
+        _dark = dark;
+        var plan = new RailItem(ClaudePlanKey, "Claude plan", "claude", (Color.FromRgb(0xE0, 0x84, 0x66), Color.FromRgb(0xC8, 0x63, 0x42)));
         plan.BindPlan(meter);
-        Items.Add(plan);
+        Insert(plan);
+    }
+
+    /// <summary>Repaints every ring for the dark or the light sidebar.</summary>
+    public void SetDark(bool dark)
+    {
+        _dark = dark;
+        foreach (var item in Items) item.SetDark(dark);
     }
 
     public MeterViewModel Meter { get; }
@@ -318,7 +350,7 @@ public sealed class RailViewModel
     {
         Remove(CodexPlanKey);
         if (codex is null) return;
-        var item = new RailItem(CodexPlanKey, "ChatGPT plan", "openai", Color.FromRgb(0x5E, 0xD6, 0xA0));
+        var item = new RailItem(CodexPlanKey, "ChatGPT plan", "openai", (Color.FromRgb(0x5E, 0xD6, 0xA0), Color.FromRgb(0x17, 0x93, 0x62)));
         // The title already says ChatGPT: "Plus  ·  Codex limits" fits the card.
         item.BindPlan(codex, () => ShortPlan(codex.Service.PlanName) + "Codex limits");
         Insert(item);
@@ -337,19 +369,20 @@ public sealed class RailViewModel
         var id = service.Source.Id;
         if (!show) { Remove(id); return; }
         if (Items.Any(i => i.Key == id)) return;
-        var (title, logo, accent) = id switch
+        var (title, logo, accents) = id switch
         {
-            "anthropic-api" => ("Anthropic API", "anthropic", Color.FromRgb(0xD4, 0xA2, 0x7F)),
-            "openai-api" => ("OpenAI API", "openai", Color.FromRgb(0xA7, 0x8B, 0xFA)),
-            _ => (service.Source.DisplayName, "openai", Color.FromRgb(0x9A, 0xA4, 0xB8)),
+            "anthropic-api" => ("Anthropic API", "anthropic", (Color.FromRgb(0xD4, 0xA2, 0x7F), Color.FromRgb(0x9C, 0x6B, 0x45))),
+            "openai-api" => ("OpenAI API", "openai", (Color.FromRgb(0xA7, 0x8B, 0xFA), Color.FromRgb(0x7A, 0x57, 0xE0))),
+            _ => (service.Source.DisplayName, "openai", (Color.FromRgb(0x9A, 0xA4, 0xB8), Color.FromRgb(0x5F, 0x6B, 0x80))),
         };
-        var item = new RailItem(id, title, logo, accent);
+        var item = new RailItem(id, title, logo, accents);
         item.BindSpend(service, budget, myrPerUsd);
         Insert(item);
     }
 
     private void Insert(RailItem item)
     {
+        item.SetDark(_dark);
         var rank = Rank(item.Key);
         var index = 0;
         while (index < Items.Count && Rank(Items[index].Key) <= rank) index++;

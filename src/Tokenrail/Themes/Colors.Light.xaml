@@ -5,13 +5,13 @@
     <SolidColorBrush x:Key="Brush.WindowBorder" Color="#1A000000"/>
     <SolidColorBrush x:Key="Brush.Text" Color="#FF111827"/>
     <SolidColorBrush x:Key="Brush.TextSecondary" Color="#B8111827"/>
-    <SolidColorBrush x:Key="Brush.TextTertiary" Color="#8C111827"/>
+    <SolidColorBrush x:Key="Brush.TextTertiary" Color="#99111827"/>
     <SolidColorBrush x:Key="Brush.Card" Color="#B3FFFFFF"/>
     <SolidColorBrush x:Key="Brush.CardBorder" Color="#0F000000"/>
     <SolidColorBrush x:Key="Brush.Divider" Color="#14000000"/>
     <SolidColorBrush x:Key="Brush.Track" Color="#17000000"/>
     <SolidColorBrush x:Key="Brush.Calm" Color="#FF0067C0"/>
-    <SolidColorBrush x:Key="Brush.Amber" Color="#FFC27000"/>
+    <SolidColorBrush x:Key="Brush.Amber" Color="#FFC47F00"/>
     <SolidColorBrush x:Key="Brush.Red" Color="#FFD13438"/>
     <SolidColorBrush x:Key="Brush.Accent" Color="#FF0067C0"/>
     <SolidColorBrush x:Key="Brush.AccentHover" Color="#FF1975C5"/>
@@ -25,4 +25,16 @@
     <SolidColorBrush x:Key="Brush.MenuBorder" Color="#1F000000"/>
     <SolidColorBrush x:Key="Brush.InputBack" Color="#FFFFFFFF"/>
     <SolidColorBrush x:Key="Brush.InputBorder" Color="#29000000"/>
+    <!-- The sidebar's own parts. Amber words are darker than amber bars: small text needs more contrast. -->
+    <SolidColorBrush x:Key="Brush.AmberText" Color="#FF9A5B00"/>
+    <SolidColorBrush x:Key="Brush.Mark" Color="#FF111827"/>
+    <SolidColorBrush x:Key="Brush.Link" Color="#FF0A5DB0"/>
+    <SolidColorBrush x:Key="Brush.RingTrack" Color="#26111827"/>
+    <SolidColorBrush x:Key="Brush.GearGlow" Color="#14111827"/>
+    <SolidColorBrush x:Key="Brush.Segment" Color="#12111827"/>
+    <SolidColorBrush x:Key="Brush.SegmentBorder" Color="#0F111827"/>
+    <SolidColorBrush x:Key="Brush.SegmentHover" Color="#0F111827"/>
+    <SolidColorBrush x:Key="Brush.SegmentOn" Color="#FFFFFFFF"/>
+    <SolidColorBrush x:Key="Brush.SegmentOnBorder" Color="#1F111827"/>
+    <SolidColorBrush x:Key="Brush.FocusRing" Color="#99111827"/>
 </ResourceDictionary>

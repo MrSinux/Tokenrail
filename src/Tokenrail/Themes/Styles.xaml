@@ -48,7 +48,7 @@
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Style.Triggers>
             <DataTrigger Binding="{Binding Level}" Value="{x:Static core:UsageLevel.Amber}">
-                <Setter Property="Foreground" Value="{DynamicResource Brush.Amber}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Brush.AmberText}"/>
             </DataTrigger>
             <DataTrigger Binding="{Binding Level}" Value="{x:Static core:UsageLevel.Red}">
                 <Setter Property="Foreground" Value="{DynamicResource Brush.Red}"/>

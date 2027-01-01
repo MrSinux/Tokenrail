@@ -28,4 +28,16 @@
     <SolidColorBrush x:Key="Brush.MenuBorder" Color="#24FFFFFF"/>
     <SolidColorBrush x:Key="Brush.InputBack" Color="#0FFFFFFF"/>
     <SolidColorBrush x:Key="Brush.InputBorder" Color="#29FFFFFF"/>
+    <!-- The sidebar's own parts -->
+    <SolidColorBrush x:Key="Brush.AmberText" Color="#FFF7B12E"/>
+    <SolidColorBrush x:Key="Brush.Mark" Color="#FFF4F6FB"/>
+    <SolidColorBrush x:Key="Brush.Link" Color="#FF8FB4F0"/>
+    <SolidColorBrush x:Key="Brush.RingTrack" Color="#26FFFFFF"/>
+    <SolidColorBrush x:Key="Brush.GearGlow" Color="#1AFFFFFF"/>
+    <SolidColorBrush x:Key="Brush.Segment" Color="#0DFFFFFF"/>
+    <SolidColorBrush x:Key="Brush.SegmentBorder" Color="#14FFFFFF"/>
+    <SolidColorBrush x:Key="Brush.SegmentHover" Color="#0FFFFFFF"/>
+    <SolidColorBrush x:Key="Brush.SegmentOn" Color="#2BFFFFFF"/>
+    <SolidColorBrush x:Key="Brush.SegmentOnBorder" Color="#00FFFFFF"/>
+    <SolidColorBrush x:Key="Brush.FocusRing" Color="#99FFFFFF"/>
 </ResourceDictionary>

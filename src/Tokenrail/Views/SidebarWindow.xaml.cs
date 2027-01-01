@@ -623,6 +623,7 @@ public partial class SidebarWindow : Window
     {
         if (!_panelOpen) return;
         _panelOpen = false;
+        App.Current.Theme.Use(_settings.Appearance);   // a look that was tried but not saved goes too
         if (_panel is not null) _panel.IsEnabled = false;   // a late Enter can't save what was just dropped
         SetActivatable(false);
         _gearGlow.Target = _gearHovered ? 1 : 0;
@@ -813,6 +814,14 @@ public partial class SidebarWindow : Window
         if (msg is WM_DISPLAYCHANGE or WM_SETTINGCHANGE)
             Dispatcher.BeginInvoke(Place, DispatcherPriority.Background);
         return IntPtr.Zero;
+    }
+
+    /// <summary>Redraws the shape in the dark or the light look. Text and icons follow the theme's brushes.</summary>
+    public void ApplyTheme(bool dark)
+    {
+        _surface.Look = dark ? SurfaceLook.Dark : SurfaceLook.Light;
+        if (CardContent.Content is RailItem shown) CardHost.Resources["Brush.Calm"] = shown.AccentBrush;
+        LayoutFrame();
     }
 
     /// <summary>Re-reads edge, monitor and tuck settings.</summary>

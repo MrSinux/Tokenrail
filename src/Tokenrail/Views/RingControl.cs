@@ -19,6 +19,8 @@ public sealed class RingControl : FrameworkElement
         nameof(Logo), typeof(Geometry), typeof(RingControl), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty LogoBrushProperty = DependencyProperty.Register(
         nameof(LogoBrush), typeof(Brush), typeof(RingControl), new FrameworkPropertyMetadata(Brushes.White, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty TrackProperty = DependencyProperty.Register(
+        nameof(Track), typeof(Brush), typeof(RingControl), new FrameworkPropertyMetadata(Brushes.Gray, FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty HighlightProperty = DependencyProperty.Register(
         nameof(Highlight), typeof(bool), typeof(RingControl), new PropertyMetadata(false, (d, _) => ((RingControl)d).OnHighlightChanged()));
     public static readonly DependencyProperty DimProperty = DependencyProperty.Register(
@@ -28,13 +30,14 @@ public sealed class RingControl : FrameworkElement
     public IReadOnlyList<Color>? Colors { get => (IReadOnlyList<Color>?)GetValue(ColorsProperty); set => SetValue(ColorsProperty, value); }
     public Geometry? Logo { get => (Geometry?)GetValue(LogoProperty); set => SetValue(LogoProperty, value); }
     public Brush LogoBrush { get => (Brush)GetValue(LogoBrushProperty); set => SetValue(LogoBrushProperty, value); }
+    /// <summary>The thin full circle each arc runs along.</summary>
+    public Brush Track { get => (Brush)GetValue(TrackProperty); set => SetValue(TrackProperty, value); }
     public bool Highlight { get => (bool)GetValue(HighlightProperty); set => SetValue(HighlightProperty, value); }
     public bool Dim { get => (bool)GetValue(DimProperty); set => SetValue(DimProperty, value); }
 
     private readonly List<Spring> _arcs = [];
     private readonly Spring _swell = new(0, 26, 0.55, 0.002);
     private readonly Func<double, bool> _frame;
-    private static readonly Pen TrackPen = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)), 1));
 
     public RingControl()
     {
@@ -79,11 +82,12 @@ public sealed class RingControl : FrameworkElement
         var stroke = count == 1 ? 4.0 : 2.8;
         var step = stroke + 1.3;
         var outer = size / 2 - stroke / 2;
+        var track = new Pen(Track, 1);
         for (var i = 0; i < count; i++)
         {
             var r = outer - i * step;
             if (r <= stroke) break;
-            dc.DrawEllipse(null, TrackPen, c, r, r);
+            dc.DrawEllipse(null, track, c, r, r);
             if (i >= _arcs.Count) continue;
             var fraction = Math.Clamp(_arcs[i].Value, 0, 1);
             if (fraction <= 0.002) continue;
@@ -118,11 +122,5 @@ public sealed class RingControl : FrameworkElement
 
         if (Dim) dc.Pop();
         dc.Pop();
-    }
-
-    private static Pen Frozen(Pen p)
-    {
-        p.Freeze();
-        return p;
     }
 }

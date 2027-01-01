@@ -39,10 +39,11 @@ public static class ProviderLogos
         return g;
     }
 
-    /// <summary>The brand fill for full-colour marks (Claude); white for single-colour marks.</summary>
-    public static Brush Brush(string key)
+    /// <summary>The brand fill for full-colour marks (Claude); near white or near black for single-colour marks.</summary>
+    public static Brush Brush(string key, bool dark)
     {
-        var color = Marks.TryGetValue(key, out var mark) && mark.Color is { } c ? c : Color.FromRgb(0xF4, 0xF6, 0xFB);
+        var color = Marks.TryGetValue(key, out var mark) && mark.Color is { } c ? c
+            : dark ? Color.FromRgb(0xF4, 0xF6, 0xFB) : Color.FromRgb(0x11, 0x18, 0x27);
         var b = new SolidColorBrush(color);
         b.Freeze();
         return b;

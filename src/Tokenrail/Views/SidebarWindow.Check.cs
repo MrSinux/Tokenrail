@@ -1,13 +1,16 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using Tokenrail.Core;
 using static Tokenrail.Native.Win32;
 
 namespace Tokenrail.Views;
 
 /// <summary>
-/// Dev aid (<c>--check &lt;file&gt;</c>, demo data only): plays displays waking in the wrong order, and
-/// clicks on rings and pins, on the real window with its real timers, and writes what happened. The
+/// Dev aid (<c>--check &lt;file&gt;</c>, demo data only): plays displays waking in the wrong order,
+/// clicks on rings and pins, and light and dark, on the real window with its real timers, and writes what happened. The
 /// displays and the mouse are made up and the window is fully transparent, so nothing shows on screen.
 /// </summary>
 public partial class SidebarWindow
@@ -105,8 +108,77 @@ public partial class SidebarWindow
         await Task.Delay(3500);
         Expect("window gone from under the mouse, no \"mouse left\": tucked", Tucked(), State());
 
+        // ---- Light and dark ----
+        var theme = App.Current.Theme;
+        var windows = (AppsDark: true, TaskbarDark: true);
+        theme.WindowsModes = () => windows;
+        theme.Refresh();   // what WM_SETTINGCHANGE does
+        string Look() => $"shape {ShapeGrey()}, gear {GearGrey()}, ring {_vm.Items[0].RingColors[0]}, setting {_settings.Appearance}";
+        // The shape, an icon on it and a ring's colour have to agree, or something was left behind.
+        bool IsLook(bool dark) => theme.Dark == dark && ShapeGrey() is var s && (dark ? s is > 10 and < 60 : s > 230)
+            && (dark ? GearGrey() > 200 : GearGrey() < 60)
+            && (_vm.Items[0].RingColors[0].R > 0xD8) == dark;
+        void Try(Func<SettingsPanel, RadioButton> which) => which(_panel!).IsChecked = true;
+        void Save() => _panel!.SaveButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+        Expect("auto, Windows dark: dark", IsLook(true), Look());
+        windows = (false, true);
+        theme.Refresh();
+        Expect("auto, Windows' apps go light: light, without a restart", IsLook(false), Look());
+        Expect("the tray icon still goes by the taskbar, which is dark", theme.TaskbarDark);
+
+        Enter();
+        ShowCard(second);
+        await Task.Delay(1000);
+        var bar = ((SolidColorBrush)CardHost.FindResource("Brush.Calm")).Color;
+        windows = (true, true);
+        theme.Refresh();
+        Expect("an open card's bars change with the rest", ((SolidColorBrush)CardHost.FindResource("Brush.Calm")).Color != bar && IsLook(true), Look());
+
+        OpenPanel();
+        Expect("settings show auto", _panel!.LookAuto.IsChecked == true && !_panel.SaveButton.IsEnabled);
+        Try(p => p.LookLight);
+        Expect("light picked in settings: light at once, not saved yet", IsLook(false) && _panel.SaveButton.IsEnabled && _settings.Appearance == Appearance.Auto, Look());
+        ClosePanel();
+        Expect("closed without saving: dark again", IsLook(true) && _settings.Appearance == Appearance.Auto, Look());
+        await Task.Delay(1500);
+
+        OpenPanel();
+        Try(p => p.LookLight);
+        Save();
+        Expect("light saved: light, while Windows is dark", IsLook(false) && _settings.Appearance == Appearance.Light && !_panelOpen, Look());
+        await Task.Delay(1500);
+        OpenPanel();
+        Expect("settings show light", _panel!.LookLight.IsChecked == true);
+        Try(p => p.LookDark);
+        Save();
+        windows = (false, false);
+        theme.Refresh();
+        Expect("dark saved: stays dark when Windows goes light", IsLook(true) && _settings.Appearance == Appearance.Dark, Look());
+        await Task.Delay(1500);
+        OpenPanel();
+        Try(p => p.LookAuto);
+        Save();
+        Expect("back to auto: light, like Windows", IsLook(false) && _settings.Appearance == Appearance.Auto, Look());
+
         lines.Add(failed == 0 ? "all checks pass" : $"{failed} failed");
         await File.WriteAllLinesAsync(file, lines);
         return failed;
+    }
+
+    /// <summary>How bright the pill or the tab really is, read from what was drawn close to the edge (0 black, 255 white).</summary>
+    private int ShapeGrey()
+    {
+        var bmp = _surface.Bitmap!;
+        var s = bmp.DpiX / 96;
+        var px = new byte[4];
+        bmp.CopyPixels(new Int32Rect((int)(X(3) * s), (int)(PillCenterY * s), 1, 1), px, 4, 0);
+        return (px[0] + px[1] + px[2]) / 3;
+    }
+
+    private int GearGrey()
+    {
+        var c = ((SolidColorBrush)Gear.Children.OfType<TextBlock>().First().Foreground).Color;
+        return (c.R + c.G + c.B) / 3;
     }
 }

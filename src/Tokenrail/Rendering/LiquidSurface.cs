@@ -18,6 +18,15 @@ public struct LiquidShape
     public double HotTop, HotBottom;
 }
 
+/// <summary>What the shape is made of: its colour and opacity, the grey its rim leans to, its shadow.</summary>
+public readonly record struct SurfaceLook(double R, double G, double B, double A, double Rim, double RimStrength, double Shadow)
+{
+    /// <summary>Deep graphite glass with a faint light rim.</summary>
+    public static readonly SurfaceLook Dark = new(17, 19, 24, 0.965, 255, 0.13, 0.30);
+    /// <summary>Paper white with a faint dark rim, so it still has an outline on a white page.</summary>
+    public static readonly SurfaceLook Light = new(250, 251, 253, 0.975, 0, 0.17, 0.22);
+}
+
 /// <summary>
 /// Draws the pill, the card and the curves that join them (and the pill to the screen edge) as
 /// one liquid shape. Each part is a signed distance field; joining the fields with a rounded
@@ -26,10 +35,8 @@ public struct LiquidShape
 /// </summary>
 public sealed class LiquidSurface
 {
-    // Look: deep graphite glass, a faint rim, a soft shadow.
-    private const double FillR = 17, FillG = 19, FillB = 24, FillA = 0.965;
-    private const double RimStrength = 0.13;
-    private const double ShadowAlpha = 0.30;
+    /// <summary>Takes effect at the next <see cref="Render"/>.</summary>
+    public SurfaceLook Look { get; set; } = SurfaceLook.Dark;
 
     public const double NeckRadius = 16;   // card to pill join
     public const double FlareRadius = 13;  // pill to screen edge join
@@ -110,6 +117,7 @@ public sealed class LiquidSurface
 
         var width = _width;
         var buffer = _buffer;
+        var (fillR, fillG, fillB, fillA, rimGrey, rimStrength, shadowAlpha) = Look;
         Parallel.For(area.Y, area.Y + area.Height, y =>
         {
             var py = y + 0.5;
@@ -131,19 +139,19 @@ public sealed class LiquidSurface
                 if (cover > 0)
                 {
                     // Rim light just inside the outline.
-                    var rimT = d > -rim ? (1 - Math.Clamp(-d / rim, 0, 1)) * RimStrength : 0;
-                    var fr = FillR + (255 - FillR) * rimT;
-                    var fg = FillG + (255 - FillG) * rimT;
-                    var fb = FillB + (255 - FillB) * rimT;
-                    var sh = shapes > 0 && shapes < shadow ? ShadowAlpha * Sq(1 - shapes / shadow) : 0;
-                    a = cover * FillA + (1 - cover) * sh;
-                    r = cover * FillA * fr;
-                    g = cover * FillA * fg;
-                    b = cover * FillA * fb;
+                    var rimT = d > -rim ? (1 - Math.Clamp(-d / rim, 0, 1)) * rimStrength : 0;
+                    var fr = fillR + (rimGrey - fillR) * rimT;
+                    var fg = fillG + (rimGrey - fillG) * rimT;
+                    var fb = fillB + (rimGrey - fillB) * rimT;
+                    var sh = shapes > 0 && shapes < shadow ? shadowAlpha * Sq(1 - shapes / shadow) : 0;
+                    a = cover * fillA + (1 - cover) * sh;
+                    r = cover * fillA * fr;
+                    g = cover * fillA * fg;
+                    b = cover * fillA * fb;
                 }
                 else
                 {
-                    a = shapes > 0 && shapes < shadow && u > 1 ? ShadowAlpha * Sq(1 - shapes / shadow) : 0;
+                    a = shapes > 0 && shapes < shadow && u > 1 ? shadowAlpha * Sq(1 - shapes / shadow) : 0;
                     r = g = b = 0;
                 }
                 if (inHot && u < hotW && a < 1.5 / 255) a = 1.5 / 255;

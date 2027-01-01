@@ -97,7 +97,7 @@ public static partial class CodexAppServer
         try
         {
             await stdin.WriteLineAsync(Json(new { jsonrpc = "2.0", id = 1, method = "initialize",
-                @params = new { clientInfo = new { name = "tokenrail", title = "Tokenrail", version = "2.0.1" } } })).ConfigureAwait(false);
+                @params = new { clientInfo = new { name = "tokenrail", title = "Tokenrail", version = "2.1.0" } } })).ConfigureAwait(false);
 
             while (true)
             {

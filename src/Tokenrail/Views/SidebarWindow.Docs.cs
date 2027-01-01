@@ -31,6 +31,9 @@ public partial class SidebarWindow
     private bool _pointerDown;
     private readonly StringBuilder _cursorCsv = new("frame,x,y,down\n");
 
+    /// <summary><c>--stills</c>: the pictures without the recording.</summary>
+    internal bool DocsStillsOnly { get; set; }
+
     /// <summary>Set by the app: makes the Anthropic API ring show a rejected key.</summary>
     internal Action? DocsKeyRejected { get; set; }
 
@@ -90,6 +93,8 @@ public partial class SidebarWindow
             await Task.Delay(300);
             Settle();
         }
+
+        if (DocsStillsOnly) return;
 
         // ---------------- The recording ----------------
         _pointerInside = false;
@@ -155,6 +160,7 @@ public partial class SidebarWindow
     /// <summary>Steps the clock until nothing moves (at most 10 s).</summary>
     private void Settle()
     {
+        Root.UpdateLayout();   // a new size only starts the shape moving once it is laid out
         for (var i = 0; i < 250 && !AnimationLoop.IsIdle; i++) AnimationLoop.Tick(1 / DocsFps);
         Root.UpdateLayout();
     }

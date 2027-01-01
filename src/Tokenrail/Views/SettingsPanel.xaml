@@ -7,8 +7,8 @@
     <UserControl.Resources>
         <!-- Segmented choice: a row of radio buttons in a soft track -->
         <Style x:Key="SegmentBar" TargetType="Border">
-            <Setter Property="Background" Value="#0DFFFFFF"/>
-            <Setter Property="BorderBrush" Value="#14FFFFFF"/>
+            <Setter Property="Background" Value="{DynamicResource Brush.Segment}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.SegmentBorder}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="9"/>
             <Setter Property="Padding" Value="2"/>
@@ -30,15 +30,16 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bg" Property="Background" Value="#0FFFFFFF"/>
+                                <Setter TargetName="bg" Property="Background" Value="{DynamicResource Brush.SegmentHover}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="bg" Property="Background" Value="#2BFFFFFF"/>
+                                <Setter TargetName="bg" Property="Background" Value="{DynamicResource Brush.SegmentOn}"/>
+                                <Setter TargetName="bg" Property="BorderBrush" Value="{DynamicResource Brush.SegmentOnBorder}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="bg" Property="BorderBrush" Value="#99FFFFFF"/>
+                                <Setter TargetName="bg" Property="BorderBrush" Value="{DynamicResource Brush.FocusRing}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -139,7 +140,7 @@
         <Style x:Key="SmallLink" TargetType="Button" BasedOn="{StaticResource LinkButton}">
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Foreground" Value="#FF8FB4F0"/>
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Link}"/>
         </Style>
         <Style x:Key="SaveButton" TargetType="Button" BasedOn="{StaticResource AccentButton}">
             <Setter Property="Padding" Value="14,8"/>
@@ -181,6 +182,17 @@
                 <TextBlock Text="Screen" Style="{StaticResource RowLabel}"/>
                 <Border Style="{StaticResource SegmentBar}" HorizontalAlignment="Right">
                     <StackPanel x:Name="ScreenChoices" Orientation="Horizontal"/>
+                </Border>
+            </Grid>
+            <Grid Margin="0,8,0,0">
+                <TextBlock Text="Appearance" Style="{StaticResource RowLabel}"/>
+                <Border Style="{StaticResource SegmentBar}" HorizontalAlignment="Right">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="LookAuto" Content="Auto" GroupName="look" Style="{StaticResource Segment}" Checked="Look_Checked"
+                                     ToolTip="Follows Windows" AutomationProperties.Name="Auto, follows Windows"/>
+                        <RadioButton x:Name="LookLight" Content="Light" GroupName="look" Style="{StaticResource Segment}" Checked="Look_Checked"/>
+                        <RadioButton x:Name="LookDark" Content="Dark" GroupName="look" Style="{StaticResource Segment}" Checked="Look_Checked"/>
+                    </StackPanel>
                 </Border>
             </Grid>
             <CheckBox x:Name="Tuck" Style="{StaticResource ToggleSwitch}" Margin="0,12,0,0" Checked="Changed" Unchecked="Changed">
@@ -267,7 +279,7 @@
         <StackPanel x:Name="CostsPage" Margin="0,16,0,0" Visibility="Collapsed">
             <TextBlock Style="{StaticResource Small}" FontSize="12" LineHeight="17">
                 Spend is read from each provider's usage and cost reports, which need an Admin key.
-                <Run Foreground="{DynamicResource Brush.Amber}">Admin keys are not read-only: anyone who has one can manage your organization.</Run>
+                <Run Foreground="{DynamicResource Brush.AmberText}">Admin keys are not read-only: anyone who has one can manage your organization.</Run>
                 Tokenrail only reads, and keeps keys in Windows Credential Manager.
             </TextBlock>
 
@@ -279,7 +291,7 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <Viewbox Width="16" Height="16" VerticalAlignment="Center">
-                    <Path x:Name="AnthropicLogo" Width="24" Height="24"/>
+                    <Path x:Name="AnthropicLogo" Fill="{DynamicResource Brush.Mark}" Width="24" Height="24"/>
                 </Viewbox>
                 <TextBlock Grid.Column="1" Text="Anthropic API" Style="{StaticResource Text.Body}" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
                 <StackPanel Grid.Column="2" Orientation="Horizontal">
@@ -323,7 +335,7 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <Viewbox Width="16" Height="16" VerticalAlignment="Center">
-                    <Path x:Name="OpenAILogo" Width="24" Height="24"/>
+                    <Path x:Name="OpenAILogo" Fill="{DynamicResource Brush.Mark}" Width="24" Height="24"/>
                 </Viewbox>
                 <TextBlock Grid.Column="1" Text="OpenAI API" Style="{StaticResource Text.Body}" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
                 <StackPanel Grid.Column="2" Orientation="Horizontal">

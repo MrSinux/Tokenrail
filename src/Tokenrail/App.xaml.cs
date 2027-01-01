@@ -119,6 +119,7 @@ public partial class App : Application
             SettingsStore.ReadOnly = true;
             Settings = new AppSettings();
             Settings.Normalize();
+            if (CheckFile is null) Theme.Override = "dark";   // the same on every PC; --light takes the other set
             foreach (var (id, budget) in DemoBudgets) Settings.Providers.Budgets[id] = budget;
             Rendering.AnimationLoop.Manual = DocsFolder is not null;
         }
@@ -128,8 +129,13 @@ public partial class App : Application
         }
         if (e.Args.Contains("--light", StringComparer.OrdinalIgnoreCase)) Theme.Override = "light";
         if (e.Args.Contains("--dark", StringComparer.OrdinalIgnoreCase)) Theme.Override = "dark";
-        Theme.Refresh(raise: false);
-        Theme.Changed += RedrawTrayIcon;
+        Theme.Use(Settings.Appearance);
+        Theme.Changed += () =>
+        {
+            RedrawTrayIcon();
+            _rail?.SetDark(Theme.Dark);
+            _sidebar?.ApplyTheme(Theme.Dark);
+        };
 
         ViewModel = new MeterViewModel(Usage);
         if (!Recording)
@@ -260,7 +266,7 @@ public partial class App : Application
         UpdateCodex();
 
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("Tokenrail/2.0.1");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("Tokenrail/2.1.0");
         _anthropicSpend = new SpendService(new AnthropicSpendSource(_http, () => _secrets.Read(SecretNames.AnthropicAdminKey)), p.SpendPeriod);
         _openaiSpend = new SpendService(new OpenAISpendSource(_http, () => _secrets.Read(SecretNames.OpenAIAdminKey)), p.SpendPeriod);
         foreach (var s in SpendServices)
@@ -381,7 +387,7 @@ public partial class App : Application
 
     private void CreateSidebar()
     {
-        var rail = new RailViewModel(ViewModel);
+        var rail = new RailViewModel(ViewModel, Theme.Dark);
         rail.SetCodex(_codexMeter);
         _rail = rail;
         UpdateSpendRings();
@@ -391,8 +397,10 @@ public partial class App : Application
         {
             _sidebar.SnapMode = true;
             _sidebar.DocsMode = DocsFolder is not null;
+            _sidebar.DocsStillsOnly = Environment.GetCommandLineArgs().Contains("--stills", StringComparer.OrdinalIgnoreCase);
             _sidebar.Opacity = 0;   // rendered to files only, never seen on screen
         }
+        _sidebar.ApplyTheme(Theme.Dark);
         _sidebar.Show();
         _sidebar.Start();
     }
@@ -565,6 +573,7 @@ public partial class App : Application
     {
         Settings.Normalize();
         SettingsStore.Save(Settings);
+        Theme.Use(Settings.Appearance);
         Usage.Configure(Settings.CliPath, Settings.RefreshMinutes);
         if (claudePathChanged) _ = Usage.RefreshAsync();
         UpdateCodex(codexPathChanged);

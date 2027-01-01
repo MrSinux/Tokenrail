@@ -15,7 +15,7 @@ namespace Tokenrail.Views;
 
 /// <summary>
 /// Settings inside the sidebar, grown out of the pill like a card, with "Sidebar" and "Token costs"
-/// tabs. Nothing applies until "Save changes"; closing without saving drops the edits. Keys go to
+/// tabs. Nothing is kept until "Save changes"; closing without saving drops the edits. Keys go to
 /// Windows Credential Manager on save and are never shown back, not even in part.
 /// </summary>
 public partial class SettingsPanel : UserControl
@@ -40,7 +40,7 @@ public partial class SettingsPanel : UserControl
 
     /// <summary>The values the save button compares against, to know whether anything changed.</summary>
     private readonly record struct Snapshot(
-        string Edge, string? Screen, bool Tuck, bool Codex, int Refresh, bool Alerts, int T1, int T2, bool Startup,
+        string Edge, string? Screen, string Look, bool Tuck, bool Codex, int Refresh, bool Alerts, int T1, int T2, bool Startup,
         string? ClaudePath, string? CodexPath, string BudgetA, string BudgetO, bool Today, string Rate);
 
     public SettingsPanel(App app, bool openCosts)
@@ -52,9 +52,7 @@ public partial class SettingsPanel : UserControl
         _startupWasOn = StartupService.IsEnabled();
 
         AnthropicLogo.Data = ProviderLogos.Geometry("anthropic");
-        AnthropicLogo.Fill = ProviderLogos.Brush("anthropic");
         OpenAILogo.Data = ProviderLogos.Geometry("openai");
-        OpenAILogo.Fill = ProviderLogos.Brush("openai");
 
         Load();
         if (openCosts) TabCosts.IsChecked = true;
@@ -78,6 +76,7 @@ public partial class SettingsPanel : UserControl
     {
         (string.Equals(S.Sidebar.Edge, "Left", StringComparison.OrdinalIgnoreCase) ? EdgeLeft : EdgeRight).IsChecked = true;
         BuildScreens(S.Sidebar.Monitor);
+        (S.Appearance switch { Appearance.Light => LookLight, Appearance.Dark => LookDark, _ => LookAuto }).IsChecked = true;
         Tuck.IsChecked = S.Sidebar.Tuck;
 
         CodexRing.IsChecked = S.Providers.CodexPlanEnabled;
@@ -141,10 +140,22 @@ public partial class SettingsPanel : UserControl
     private string? SelectedScreen() =>
         ScreenChoices.Children.OfType<RadioButton>().FirstOrDefault(r => r.IsChecked == true)?.Tag as string;
 
+    private string SelectedLook() =>
+        LookLight.IsChecked == true ? Appearance.Light : LookDark.IsChecked == true ? Appearance.Dark : Appearance.Auto;
+
+    /// <summary>The one thing that shows before it is saved, because a look can only be judged by
+    /// looking. Closing without saving puts the saved one back (<see cref="SidebarWindow.ClosePanel"/>).</summary>
+    private void Look_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _app.Theme.Use(SelectedLook());
+        Changed(sender, e);
+    }
+
     // ---------------- Change tracking ----------------
 
     private Snapshot Take() => new(
-        EdgeLeft.IsChecked == true ? "Left" : "Right", SelectedScreen(), Tuck.IsChecked == true, CodexRing.IsChecked == true,
+        EdgeLeft.IsChecked == true ? "Left" : "Right", SelectedScreen(), SelectedLook(), Tuck.IsChecked == true, CodexRing.IsChecked == true,
         _refresh, Alerts.IsChecked == true, _t1, _t2, StartWithWindows.IsChecked == true, _claudePath, _codexPath,
         AnthropicBudget.Text.Trim(), OpenAIBudget.Text.Trim(), PeriodToday.IsChecked == true, Rate.Text.Trim());
 
@@ -321,7 +332,7 @@ public partial class SettingsPanel : UserControl
         state.Text = removing ? "Removed on save"
             : typed ? (has ? "Replaced on save" : "New key")
             : has ? "Key saved" : "No key";
-        state.SetResourceReference(TextBlock.ForegroundProperty, removing ? "Brush.Amber" : has && !typed ? "Brush.TextSecondary" : "Brush.TextTertiary");
+        state.SetResourceReference(TextBlock.ForegroundProperty, removing ? "Brush.AmberText" : has && !typed ? "Brush.TextSecondary" : "Brush.TextTertiary");
         remove.Visibility = has && !typed ? Visibility.Visible : Visibility.Collapsed;
         remove.Content = removing ? "Undo" : "Remove";
         hint.Text = has && !removing ? "Paste a new key to replace it" : $"Paste an Admin key ({example})";
@@ -406,6 +417,7 @@ public partial class SettingsPanel : UserControl
         }
         S.Sidebar.Edge = EdgeLeft.IsChecked == true ? "Left" : "Right";
         S.Sidebar.Tuck = Tuck.IsChecked == true;
+        S.Appearance = SelectedLook();
         S.Providers.CodexPlanEnabled = CodexRing.IsChecked == true;
         var codexPathChanged = !string.Equals(S.Providers.CodexCliPath, _codexPath, StringComparison.OrdinalIgnoreCase);
         var claudePathChanged = !string.Equals(S.CliPath, _claudePath, StringComparison.OrdinalIgnoreCase);

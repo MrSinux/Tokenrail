@@ -1,20 +1,20 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.png">
-    <img src="docs/hero.png" width="100%" alt="Tokenrail: your AI limits and spend, one hover away. A Windows 11 desktop with a dark pill of four usage rings docked to its right edge: Claude plan 67%, ChatGPT plan 41%, Anthropic API 73% of budget in amber, OpenAI API 21%. A card has grown out of the pill as one liquid shape, showing the Claude plan's session at 34%, week at 67% in amber and Fable at 12%, each with a reset countdown.">
+    <img src="docs/hero.png" width="100%" alt="Tokenrail: your AI limits and spend, one hover away. A Windows 11 desktop with a pill of four usage rings docked to its right edge: Claude plan 67%, ChatGPT plan 41%, Anthropic API 73% of budget in amber, OpenAI API 21%. A card has grown out of the pill as one liquid shape, showing the Claude plan's session at 34%, week at 67% in amber and Fable at 12%, each with a reset countdown.">
   </picture>
 </p>
 
 <p align="center">
   <a href="https://github.com/MrSinux/Tokenrail/actions/workflows/ci.yml"><img src="https://github.com/MrSinux/Tokenrail/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
-  <a href="https://github.com/MrSinux/Tokenrail/releases/latest"><img src="https://img.shields.io/badge/release-v2.0.1-teal" alt="Release v2.0.1"></a>
+  <a href="https://github.com/MrSinux/Tokenrail/releases/latest"><img src="https://img.shields.io/badge/release-v2.1.0-teal" alt="Release v2.1.0"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2011-0078D4" alt="Platform: Windows 11">
   <img src="https://img.shields.io/badge/status-unofficial%20%C2%B7%20community%20tool-lightgrey" alt="Status: unofficial community tool">
 </p>
 
 **Tokenrail** keeps your AI usage at the edge of the Windows 11 screen, so you never have to open a usage page.\
-A dark pill of rings tucks into a slim tab on the screen edge. Point at it and it slides out; hover a ring and a card grows out of the pill with the details: your **Claude plan** limits, your **ChatGPT plan's** Codex limits, and what the **Anthropic and OpenAI APIs** cost you this month against budgets you set.\
+A pill of rings, light or dark, tucks into a slim tab on the screen edge. Point at it and it slides out; hover a ring and a card grows out of the pill with the details: your **Claude plan** limits, your **ChatGPT plan's** Codex limits, and what the **Anthropic and OpenAI APIs** cost you this month against budgets you set.\
 Plan limits come from the official Claude Code and Codex command-line tools, never from your sign-in tokens. API spend comes from the providers' read-only usage and cost reports, with Admin keys you add yourself and that are kept in Windows Credential Manager.\
 Built with .NET 8 and WPF. One self-contained exe, about 50 MB of RAM, near-zero CPU between refreshes.
 
@@ -63,7 +63,7 @@ Requires **Windows 11** (Windows 10 1903 or later works). Each source is optiona
 
 4. A slim tab appears on the right edge of your main display. Point at it and the pill slides out. Windows 11 puts new tray icons in the overflow menu (^); to keep Tokenrail's ring in view, open **Settings > Personalization > Taskbar > Other system tray icons** and turn on **Tokenrail**.
 5. Optional: open Settings (the gear at the bottom of the pill) and turn on **Start with Windows**. This adds a per-user entry (`HKCU\...\Run`), so no admin rights are needed. If you later move the exe or replace it with a newer copy somewhere else, the entry follows it the next time you start it.
-6. Optional, for API spend: create an **Admin key** (Anthropic: Claude Console > Settings > Admin keys, which needs an organization; OpenAI: Platform > Settings > Organization > Admin keys). In Tokenrail, open the gear > **Token costs**, paste the key, set a monthly budget and choose **Save changes**.
+6. Optional, for API spend: create an **Admin key** (Anthropic: [platform.claude.com/keys/admin-keys](https://platform.claude.com/keys/admin-keys), which needs an organization; OpenAI: [platform.openai.com/settings/organization/admin-keys](https://platform.openai.com/settings/organization/admin-keys)). In Tokenrail, open the gear > **Token costs**, paste the key, set a monthly budget and choose **Save changes**.
 
 > [!WARNING]
 > **Admin keys are not read-only.** Neither provider offers a read-only key for these reports: anyone who has an Admin key can manage your organization. Tokenrail only reads with it, keeps it in Windows Credential Manager and never shows it back, but treat it like a password. You can give the key an expiry date when you create it, and remove it from Tokenrail at any time.
@@ -88,21 +88,27 @@ Recorded from the real app in its demo mode, which shows made-up numbers and nev
 | **Claude plan**: every limit `/usage` reports, with live countdowns | **ChatGPT plan**: the plan's Codex limits, labelled as such |
 | <img src="docs/screenshots/anthropic-api.png" width="360" alt="The Anthropic API card for this month: $14.60 spent, $5.40 left, an amber bar at 73%, 1.42M tokens, budget $20.00, updated just now, data as of a time 38 minutes earlier."> | <img src="docs/screenshots/openai-api.png" width="360" alt="The OpenAI API card for this month: $4.20 spent, $15.80 left, a purple bar at 21%, 386k tokens, budget $20.00."> |
 | **Anthropic API**: spent, left, tokens, and how fresh the report is | **OpenAI API**: the same, against its own budget |
-| <img src="docs/screenshots/settings-sidebar.png" width="360" alt="The settings panel, Sidebar tab: edge left or right, screen, tuck into a slim tab, ChatGPT plan ring, check Claude plan every 2 min, usage alerts at 80% and 95%, start with Windows, Claude Code and Codex found, Save changes."> | <img src="docs/screenshots/settings-token-costs.png" width="360" alt="The settings panel, Token costs tab: an amber warning that Admin keys are not read-only, a saved key and a $20 monthly budget for each of Anthropic API and OpenAI API, count spend for this month or today, and an optional ringgit rate."> |
-| **Settings, Sidebar**: edge, screen, tuck, refresh, alerts, paths | **Settings, Token costs**: keys, budgets, period, ringgit |
+| <img src="docs/screenshots/settings-sidebar.png" width="360" alt="The settings panel, Sidebar tab: edge left or right, screen, appearance auto, light or dark, tuck into a slim tab, ChatGPT plan ring, check Claude plan every 2 min, usage alerts at 80% and 95%, start with Windows, Claude Code and Codex found, Save changes."> | <img src="docs/screenshots/settings-token-costs.png" width="360" alt="The settings panel, Token costs tab: an amber warning that Admin keys are not read-only, a saved key and a $20 monthly budget for each of Anthropic API and OpenAI API, count spend for this month or today, and an optional ringgit rate."> |
+| **Settings, Sidebar**: edge, screen, light or dark, tuck, refresh, alerts, paths | **Settings, Token costs**: keys, budgets, period, ringgit |
 | <img src="docs/screenshots/key-rejected.png" width="360" alt="The Anthropic API card in a problem state: Key rejected. Anthropic rejected the key. Check it in Settings. A Change key button. The ring shows -- instead of a number."> | <img src="docs/screenshots/settings-checks.png" width="360" alt="The Token costs tab with two errors under their fields: That's a regular API key. Spend needs an Admin key, which starts with sk-ant-admin. And under a budget of lots: Type a number, like 20 or 20.50."> |
 | **Honest states**: `--` with the reason and a way to fix it | **Checks before saving**: the wrong kind of key never gets stored |
 | <img src="docs/screenshots/tucked.png" width="80" alt="Tucked: a slim tab on the screen edge with one coloured dot per ring."> &nbsp; <img src="docs/screenshots/pill.png" width="80" alt="Out: the pill of four rings with their numbers and the gear."> | <img src="docs/screenshots/tray-icons.png" width="360" alt="Every state of the tray ring at 16, 20, 24 and 32 pixels on a dark and a light taskbar: 8%, 42%, 74% in amber, 91% and 100% in red, a dimmed 74%, an exclamation mark for a problem and a dash for no data."> |
 | **Tucked and out**: a tab with one dot per ring, then the pill | **Tray ring**: the Claude session at real tray sizes (`--icon-sheet`) |
+
+<p align="center">
+  <img src="docs/screenshots/light-and-dark.png" width="760" alt="The same Claude plan card and pill twice, side by side: in the light look, paper white with dark text and deeper ring colours, and in the dark look, graphite with white text. Both show session 34%, week 67% in amber and Fable 12%."><br>
+  <b>Light, dark, or whichever Windows is in</b>: you choose under Appearance, and see it before you save
+</p>
 
 All screenshots come from the app's demo mode with made-up numbers and keys.
 
 ## Features
 
 **The sidebar**
-- A dark pill of rings on the left or right edge of any display. It tucks into a slim tab with one coloured dot per ring and slides out when you point at the edge.
+- A pill of rings on the left or right edge of any display. It tucks into a slim tab with one coloured dot per ring and slides out when you point at the edge.
 - Hover a ring and its card grows out of the pill as **one liquid shape**; move to the next ring and the card flows along. It tucks away when the mouse leaves, unless you click the card's pin.
 - Drag the pill along the edge to where you want it; it remembers the spot. It stays on top, steps aside for full-screen apps, and goes back to its edge by itself if displays waking from sleep leave it elsewhere.
+- Light, dark, or **Auto**: with Auto it follows Windows and changes with it, without a restart. A limit in amber or red stays easy to read in both.
 - The gear grows the settings panel out of the pill the same way. Right-click the pill or the tray icon for the menu.
 - Every movement is a damped spring, so it can be interrupted at any point and never jumps. With Windows animation effects turned off, it moves straight to the end.
 
@@ -241,7 +247,7 @@ Signed out, a missing CLI and a rejected key clear the numbers at once: Tokenrai
 
 ## Configuration
 
-Everything is in the settings panel (the gear, or **Settings** in the menu). Nothing changes until you choose **Save changes**; Esc or the X closes without saving. Settings are kept in `%APPDATA%\Tokenrail\settings.json`; keys never are.
+Everything is in the settings panel (the gear, or **Settings** in the menu). Nothing is kept until you choose **Save changes**; Esc or the X closes without saving. Settings are kept in `%APPDATA%\Tokenrail\settings.json`; keys never are.
 
 **Sidebar tab**
 
@@ -249,6 +255,7 @@ Everything is in the settings panel (the gear, or **Settings** in the menu). Not
 | --- | --- | --- |
 | Edge | Right | Left or right edge of the screen. |
 | Screen | Main display | Shown when there is more than one display. |
+| Appearance | Auto | **Auto** follows Windows' mode for apps; **Light** and **Dark** stay as they are. Shows as soon as you pick it; closing without saving puts the old one back. The tray ring always matches the taskbar. |
 | Tuck into a slim tab | On | Off keeps the pill out all the time. |
 | ChatGPT plan ring | On | Shows only when Codex is found; the panel says when it isn't. |
 | Check Claude plan every | 2 min | 1, 2, 3, 5, 10 or 15 minutes. Codex is checked at most every 5 minutes, spend every 15. |
@@ -273,11 +280,11 @@ Command-line switches, mainly for development and documentation:
 | `--demo` | Made-up numbers for every ring; no CLI is run, no API is called and no alerts fire. |
 | `--demo-cycle` | Like `--demo`, with a new made-up Claude reading every 4 s. |
 | `--settings`, `--token-costs`, `--about` | Open that panel, tab or window at start. |
-| `--light`, `--dark` | Force the light or dark app theme. |
+| `--light`, `--dark` | Force the light or the dark look, whatever Settings and Windows say. |
 | `--test-alert` | Show a sample notification. |
-| `--docs <folder>` | Render the README's stills and motion frames (demo data, a fixed animation clock, nothing captured from the screen), then exit. |
+| `--docs <folder>` | Render the README's stills and motion frames (demo data, a fixed animation clock, nothing captured from the screen), then exit. Add `--light` for the light look, `--stills` to skip the motion frames. |
 | `--snap-settings <folder>` | Render the settings panel's states to PNGs, then exit. |
-| `--check <file>` | Play displays waking in the wrong order, and clicks on rings and pins, on the real window (invisible, demo data), write the results, then exit with 1 if anything failed. |
+| `--check <file>` | Play displays waking in the wrong order, clicks on rings and pins, and changes between light and dark, on the real window (invisible, demo data), write the results, then exit with 1 if anything failed. |
 | `--icon-sheet <file.png>` | Render every tray ring state to a PNG and exit. |
 | `--ring-png <file.png> <size> <percent> <dark\|light>` | Render one tray ring and exit. |
 | `--gpu` | Use hardware rendering (software rendering is the default because it saves memory). |
